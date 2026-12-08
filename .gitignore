@@ -1,0 +1,29 @@
+# Gradle / build
+.gradle/
+build/
+app/build/
+local.properties
+
+# Code On The Go – stav editoru a synchronizace
+.cg/
+
+# Výstupy
+*.apk
+*.aab
+
+# Systémové
+.DS_Store
+Thumbs.db
+
+# Podpisové klíče – nikdy do repa
+*.keystore
+*.jks
+
+# výjimka: sdílený ladicí klíč (veřejné heslo „android“), aby šly sestavení
+# z CoGo i z GitHubu instalovat přes sebe
+!signing/px-debug.keystore
+
+# vydávací klíč je v repu záměrně – chrání ho dlouhé náhodné heslo, které je jen v GitHub Secrets
+# (PX_KEY_PASSWORD); jiné .p12 do repa nepatří
+*.p12
+!signing/px-release.p12

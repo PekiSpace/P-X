@@ -1,0 +1,18 @@
+# P-X
+
+Lehký prohlížeč pro Android nad systémovým WebView. Balíček `cz.peki.px`, APK kolem 100 kB.
+
+- Rychlý přístup, záložky se složkami a importem HTML, historie
+- blokování reklam a sledování jako uBlock (EasyList, EasyPrivacy, uBlock filters, EasyList Czech/Slovak, aktualizace jednou denně) plus vestavěný seznam domén a vlastní hosts; obecná pravidla schovávání se vkládají jen pro třídy a id, které na stránce opravdu jsou, styly jako `adoptedStyleSheets` (do DOM stránky nic nepřibude); na X schovává reklamy No ads X
+- diagnostika blokování (menu): zablokované požadavky s pravidlem, povolení domény pro web, Prozkoumat místo (co schovává prvek / proč chybí obrázek)
+- správce hesel: nabídne uložení po přihlášení, „Vyplnit přihlášení“ po klepnutí do pole; hesla jen v telefonu, šifrovaná AES-256-GCM klíčem z úložiště klíčů Androidu, volitelně zamčená otiskem / zámkem obrazovky (BiometricPrompt, po ověření 5 minut); šifrovaná záloha s vlastním heslem (PBKDF2 + AES-256-GCM, soubor `.pxpw`), import CSV (Chrome, Firefox, Proton Pass, Bitwarden)
+- tmavé stránky, překlad přes Google, kamera / mikrofon / poloha jen na povolení
+- lze nastavit jako výchozí prohlížeč
+
+Bez rozšíření, anonymních panelů a obnovy panelů. Telemetrie WebView a Safe Browsing jsou vypnuté.
+
+APK se sestaví commitem s `[release]` ve zprávě (nebo ručním spuštěním workflow) a objeví se v Releases (tag `vX`). Podpis vydávacím klíčem `signing/px-release.p12`, heslo v secretu `PX_KEY_PASSWORD`.
+
+## Licence
+
+GNU GPL v3 (soubor `LICENSE`).
