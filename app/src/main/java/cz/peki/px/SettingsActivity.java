@@ -70,6 +70,8 @@ public class SettingsActivity extends Activity {
         modes.add(new String[]{"auto", "Automatická"});
         chips(c, modes, Prefs.barMode(this), v -> prefs.edit().putString(Prefs.BAR_MODE, v).apply());
         note(c, "Lišta je úplně dole a stránka končí nad ní. Automatická zajíždí s prstem při rolování dolů a vrací se při rolování nahoru.");
+        toggle(c, "Zobrazovat stavový řádek", Prefs.statusBar(this), v -> prefs.edit().putBoolean(Prefs.STATUS_BAR, v).apply());
+        note(c, "Skrytý se ukáže tahem od horního okraje a sám zase zmizí. Pod zobrazeným je černé pozadí.");
 
         c = card("Blokování");
         toggle(c, "Blokovat reklamy a sledování", Prefs.adblock(this), v -> prefs.edit().putBoolean(Prefs.ADBLOCK, v).apply());

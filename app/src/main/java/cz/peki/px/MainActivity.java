@@ -121,7 +121,9 @@ public class MainActivity extends Activity {
     private ImageView navBack, navShield;
 
     private String barMode = "auto";
-    private boolean barHidden, imeUp, mediaView, fullScreen;
+    private boolean barHidden, imeUp, mediaView, fullScreen, statusShown = true;
+    /** černý podklad pod stavovým řádkem (a výřezem kamery na šířku) */
+    private FrameLayout root;
     private int scrollAcc;
     private boolean barDragged;
     private int imeHeight;
@@ -239,6 +241,12 @@ public class MainActivity extends Activity {
     }
 
     private void loadPrefs() {
+        boolean st = Prefs.statusBar(this);
+        if (st != statusShown || root.getTag() == null) {
+            root.setTag(Boolean.TRUE);
+            statusShown = st;
+            applyStatusBar();
+        }
         barMode = Prefs.barMode(this);
         if ("fixed".equals(barMode)) showBar();
         layoutWeb();
@@ -471,16 +479,22 @@ public class MainActivity extends Activity {
         fullHolder.setVisibility(View.GONE);
         frame.addView(fullHolder, new FrameLayout.LayoutParams(-1, -1));
 
-        setContentView(frame);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF000000);
+        root.addView(frame, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
         // fokus po startu nesmí zůstat v adresním řádku (jinak se lišta neschovává)
         frame.setFocusableInTouchMode(true);
         frame.requestFocus();
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
-            frame.setOnApplyWindowInsetsListener((v, insets) -> {
+            // se skrytým stavovým řádkem jde stránka až nahoru (i kolem výřezu kamery)
+            getWindow().getAttributes().layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
                 android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars()
                         | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
-                int top = fullScreen ? 0 : i.top;
+                int top = fullScreen || !statusShown ? 0 : i.top;
                 v.setPadding(fullScreen ? 0 : i.left, top, fullScreen ? 0 : i.right, 0);
                 bottomBar.setPadding(0, 0, 0, i.bottom);
                 tabsOverlay.setPadding(0, 0, 0, i.bottom);
@@ -496,7 +510,7 @@ public class MainActivity extends Activity {
                 return WindowInsets.CONSUMED;
             });
         } else {
-            getWindow().setStatusBarColor(Ui.RAL7015);
+            getWindow().setStatusBarColor(0xFF000000);
             getWindow().setNavigationBarColor(Ui.RAL7015);
             getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
@@ -1520,6 +1534,28 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Stavový řádek podle nastavení (při videu přes celou obrazovku řídí lišty setFullScreen). */
+    private void applyStatusBar() {
+        if (fullScreen) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                if (statusShown) {
+                    c.show(WindowInsets.Type.statusBars());
+                } else {
+                    // tahem od horního okraje se na chvíli ukáže
+                    c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    c.hide(WindowInsets.Type.statusBars());
+                }
+            }
+            root.requestApplyInsets();
+        } else if (statusShown) {
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        } else {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        }
+    }
+
     private void setFullScreen(boolean full) {
         fullScreen = full;
         if (Build.VERSION.SDK_INT >= 30) {
@@ -1532,8 +1568,9 @@ public class MainActivity extends Activity {
                     c.show(WindowInsets.Type.systemBars());
                 }
             }
-            frame.requestApplyInsets();
+            root.requestApplyInsets();
         }
+        if (!full) applyStatusBar();
         applyBarVisibility();
     }
 

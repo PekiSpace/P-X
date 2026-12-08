@@ -17,6 +17,7 @@ final class Prefs {
     static final String DARK = "dark";
     static final String RESTORE = "restore_tabs";
     static final String PULL = "pull_refresh";
+    static final String STATUS_BAR = "status_bar";  // zobrazovat stavový řádek
     static final String PW_SAVE = "pw_save";        // nabízet uložení hesel
     static final String PW_LOCK = "pw_lock";        // hesla zamčená otiskem / zámkem obrazovky
 
@@ -72,6 +73,10 @@ final class Prefs {
 
     static boolean restoreTabs(Context c) {
         return of(c).getBoolean(RESTORE, true);
+    }
+
+    static boolean statusBar(Context c) {
+        return of(c).getBoolean(STATUS_BAR, true);
     }
 
     static boolean pullRefresh(Context c) {
