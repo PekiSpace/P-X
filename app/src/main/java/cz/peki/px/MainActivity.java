@@ -2128,28 +2128,38 @@ public class MainActivity extends Activity {
         head.addView(Ui.iconButton(this, "✕", v -> tabsOverlay.setVisibility(View.GONE)));
         col.addView(head);
 
-        // panely se řadí od spodu vpravo: první vpravo dole, druhý vlevo od něj, další řada nad nimi
+        // panely se řadí od spodu vpravo: první vpravo dole, druhý vlevo od něj, další řada nad nimi;
+        // nad nimi je prázdné místo dopočítané do výšky obrazovky, takže panely jsou vždy dole u palce
         ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setGravity(Gravity.BOTTOM);
         grid.setPadding(dp(10), dp(12), dp(10), 0);
-        scroll.addView(grid, new FrameLayout.LayoutParams(-1, -1));
+        scroll.addView(grid, new FrameLayout.LayoutParams(-1, -2));
         col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        View spacer = new View(this);
+        grid.addOnLayoutChangeListener((v, l, t2, r, b, ol, ot, or, ob) -> {
+            int content = grid.getHeight() - spacer.getHeight();
+            int want = Math.max(0, scroll.getHeight() - content);
+            ViewGroup.LayoutParams lp = spacer.getLayoutParams();
+            if (lp != null && lp.height != want) {
+                lp.height = want;
+                spacer.setLayoutParams(lp);
+            }
+            scroll.post(() -> scroll.scrollTo(0, Math.max(0, grid.getHeight() - scroll.getHeight())));
+        });
 
         Runnable[] fill = new Runnable[1];
         fill[0] = () -> {
             grid.removeAllViews();
+            grid.addView(spacer, new LinearLayout.LayoutParams(-1, 0));
             tabN.setText("Panely " + tabs.size());
             for (int i = 0; i < tabs.size(); i += 2) {
                 LinearLayout row = new LinearLayout(this);
                 if (i + 1 < tabs.size()) row.addView(tabCard(tabs.get(i + 1), fill[0]), cardParams());
                 else row.addView(new View(this), cardParams());
                 row.addView(tabCard(tabs.get(i), fill[0]), cardParams());
-                grid.addView(row, 0, new LinearLayout.LayoutParams(-1, -2));
+                grid.addView(row, 1, new LinearLayout.LayoutParams(-1, -2));
             }
-            scroll.post(() -> scroll.scrollTo(0, Math.max(0, grid.getHeight() - scroll.getHeight())));
         };
         closeAll.setOnClickListener(v -> {
             for (Tab t : new ArrayList<>(tabs)) {
