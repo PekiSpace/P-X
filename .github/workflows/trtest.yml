@@ -1,0 +1,35 @@
+name: Test překladače
+on:
+  push:
+    branches: [tr-test]
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Stažení
+        run: |
+          set -e
+          RS=https://firefox.settings.services.mozilla.com/v1/buckets/main/collections
+          CDN=https://firefox-settings-attachments.cdn.mozilla.net/
+          curl -sf "$RS/translations-wasm/records" | jq -r '.data[] | [.name,.version,.attachment.location,.attachment.hash] | @tsv'
+          LOC=$(curl -sf "$RS/translations-wasm/records" | jq -r '.data[] | select(.version=="3.0") | .attachment.location')
+          curl -sf -o b.wasm "$CDN$LOC"; sha256sum b.wasm
+          for P in en:cs de:en; do F=${P%:*}; T=${P#*:}; mkdir -p m/$F$T
+            curl -sf "$RS/translations-models/records?fromLang=$F&toLang=$T" > r.json
+            jq -r '.data[] | [.fileType,.name,.version,.filter_expression,.attachment.size] | @tsv' r.json
+            # nejvyšší verze 1.x/2.x bez filtru, pro každý typ souboru
+            jq -c '[.data[] | select(.filter_expression=="" and (.version|test("^[12]\\.[0-9]+$")))] | group_by(.fileType) | map(max_by(.version|split(".")|map(tonumber))) | map({(.fileType):{name,loc:.attachment.location,v:.version}}) | add' r.json > sel.json
+            cat sel.json
+            echo "{}" > m/$F$T/files.json
+            for TY in $(jq -r 'keys[]' sel.json); do
+              curl -sf -o m/$F$T/$TY "$CDN$(jq -r ".$TY.loc" sel.json)"
+              jq --arg t $TY --arg n "$(jq -r ".$TY.name" sel.json)" '.[$t]=$n' m/$F$T/files.json > x && mv x m/$F$T/files.json
+            done
+            ls -la m/$F$T; cat m/$F$T/files.json
+          done
+      - name: Překlad
+        run: node .github/trtest/test.js b.wasm m
