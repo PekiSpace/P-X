@@ -8,8 +8,8 @@
 // už při prvním vykreslení (X ji tak rovnou změří a nic nepřeskočí).
 (() => {
   "use strict";
-  if (window.__pbXads) return;
-  window.__pbXads = true;
+  if (window.__pxXads) return;
+  window.__pxXads = true;
   const log = (s) => { try { if (window.PX && PX.log) PX.log(String(s).slice(0, 600)); } catch (e) {} };
 
   // Hlavní cesta: reklamy se vyřadí už z dat, která X stahuje (GraphQL přes XHR / fetch).
@@ -93,12 +93,12 @@
   try {
     const XP = XMLHttpRequest.prototype;
     const open = XP.open;
-    XP.open = function (m, url) { this.__pbUrl = urlOf(url); return open.apply(this, arguments); };
+    XP.open = function (m, url) { this.__pxUrl = urlOf(url); return open.apply(this, arguments); };
     const dText = Object.getOwnPropertyDescriptor(XP, "responseText");
     const dResp = Object.getOwnPropertyDescriptor(XP, "response");
     const cache = new WeakMap();
     const filtered = (xhr, raw) => {
-      const op = xhr.readyState === 4 && opOf(xhr.__pbUrl);
+      const op = xhr.readyState === 4 && opOf(xhr.__pxUrl);
       if (!op) return raw;
       let c = cache.get(xhr);
       if (!c || c.raw !== raw) { c = { raw, out: filterText(raw, op, "xhr") }; cache.set(xhr, c); }
@@ -112,13 +112,13 @@
       configurable: true, enumerable: dResp.enumerable,
       get() {
         const r = dResp.get.call(this);
-        const op = this.readyState === 4 && opOf(this.__pbUrl);
+        const op = this.readyState === 4 && opOf(this.__pxUrl);
         if (!op) return r;
         if (typeof r === "string") return filtered(this, r);
-        if (r && typeof r === "object" && this.responseType === "json" && !r.__pbDone) {
+        if (r && typeof r === "object" && this.responseType === "json" && !r.__pxDone) {
           const before = dropped;
           strip(r, 0);
-          try { Object.defineProperty(r, "__pbDone", { value: true }); } catch (e) {}
+          try { Object.defineProperty(r, "__pxDone", { value: true }); } catch (e) {}
           report(op, "xhr json", "", dropped - before);
         }
         return r;
@@ -145,16 +145,15 @@
     };
   } catch (e) { log("fetch filtr nejde: " + e); }
 
-  // záloha + „Ukázat schované“ (přepíná třídu pb-show na <html>)
+  // záloha: buňky s reklamou schované stylem
   const CELL = '[data-testid="cellInnerDiv"]:has([data-testid="placementTracking"])>*';
   const CSS =
-    "html:not(.pb-show) " + CELL + "{height:1px!important;min-height:0!important;max-height:1px!important;overflow:hidden!important;" +
-    "visibility:hidden!important;pointer-events:none!important;padding:0!important;border:0!important}" +
-    "html.pb-show " + CELL + "{opacity:.45;outline:2px dashed #e44!important;outline-offset:-2px}";
+    CELL + "{height:1px!important;min-height:0!important;max-height:1px!important;overflow:hidden!important;" +
+    "visibility:hidden!important;pointer-events:none!important;padding:0!important;border:0!important}";
   const addCss = () => {
-    if (document.getElementById("pb-xads-css")) return;
+    if (document.getElementById("px-xads-css")) return;
     const st = document.createElement("style");
-    st.id = "pb-xads-css";
+    st.id = "px-xads-css";
     st.textContent = CSS;
     (document.head || document.documentElement).appendChild(st);
   };

@@ -64,8 +64,6 @@ final class Vault {
     private static final String KEY_LOCK = "px_vault_lock";
     private static final int AUTH_SECONDS = 300;
     private static final byte[] EXPORT_MAGIC = "PXPW1\n".getBytes(StandardCharsets.US_ASCII);
-    /** Hlavička záloh ze starší verze (před přejmenováním) – jen pro import, ukládá se už jen nová. */
-    private static final byte[] OLD_MAGIC = "PNETPW1\n".getBytes(StandardCharsets.US_ASCII);
 
     private static Vault instance;
     private final Context ctx;
@@ -425,11 +423,9 @@ final class Vault {
         return magicLen(data) > 0;
     }
 
-    /** Délka hlavičky zálohy (nová nebo starší), 0 = není záloha. */
+    /** Délka hlavičky zálohy, 0 = není záloha. */
     private static int magicLen(byte[] data) {
-        if (starts(data, EXPORT_MAGIC)) return EXPORT_MAGIC.length;
-        if (starts(data, OLD_MAGIC)) return OLD_MAGIC.length;
-        return 0;
+        return starts(data, EXPORT_MAGIC) ? EXPORT_MAGIC.length : 0;
     }
 
     private static boolean starts(byte[] data, byte[] magic) {

@@ -3,6 +3,8 @@
 Lehký prohlížeč pro Android nad systémovým WebView. Balíček `cz.peki.px`, APK kolem 100 kB.
 
 - Rychlý přístup, záložky se složkami a importem HTML, historie
+- panely v přehledu od spodu vpravo (u palce), nové přibývají vlevo a nahoru
+- stahování ve službě v popředí s průběhem a tlačítkem Zrušit v oznámení – běží i po přepnutí do jiné aplikace; soubor jde do složky Stažené, při chybě nebo zrušení nezůstane rozbitý kus
 - blokování reklam a sledování jako uBlock (EasyList, EasyPrivacy, uBlock filters, EasyList Czech/Slovak, aktualizace jednou denně) plus vestavěný seznam domén a vlastní hosts; obecná pravidla schovávání se vkládají jen pro třídy a id, které na stránce opravdu jsou, styly jako `adoptedStyleSheets` (do DOM stránky nic nepřibude); na X schovává reklamy No ads X
 - diagnostika blokování (menu): zablokované požadavky s pravidlem, povolení domény pro web, Prozkoumat místo (co schovává prvek / proč chybí obrázek)
 - správce hesel: nabídne uložení po přihlášení, „Vyplnit přihlášení“ po klepnutí do pole; hesla jen v telefonu, šifrovaná AES-256-GCM klíčem z úložiště klíčů Androidu, volitelně zamčená otiskem / zámkem obrazovky (BiometricPrompt, po ověření 5 minut); šifrovaná záloha s vlastním heslem (PBKDF2 + AES-256-GCM, soubor `.pxpw`), import CSV (Chrome, Firefox, Proton Pass, Bitwarden)

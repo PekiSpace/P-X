@@ -18,7 +18,7 @@
     if (cs.visibility !== "visible") s += " visibility:" + cs.visibility;
     if (cs.opacity !== "1") s += " opacity:" + cs.opacity;
     if (cs.backgroundImage && cs.backgroundImage !== "none") s += " bg:" + clip(cs.backgroundImage, 70);
-    if (e.hasAttribute("data-pb-ad")) s += " PB-AD";
+    if (e.hasAttribute("data-px-ad")) s += " PX-AD";
     if (e.tagName === "IMG") s += " src:" + clip(e.currentSrc || e.src, 80) + " complete:" + e.complete + " nat:" + e.naturalWidth + "×" + e.naturalHeight;
     if (e.tagName === "VIDEO") s += " src:" + clip(e.currentSrc || e.src, 60) + " poster:" + clip(e.poster, 50) + " ready:" + e.readyState
       + " net:" + e.networkState + (e.error ? " chyba:" + e.error.code : "");
@@ -46,10 +46,10 @@
     return hits.length ? hits.join(" | ") : "pravidlo nenalezeno";
   };
 
-  const old = document.getElementById("pb-inspect");
+  const old = document.getElementById("px-inspect");
   if (old) old.remove();
   const tip = document.createElement("div");
-  tip.id = "pb-inspect";
+  tip.id = "px-inspect";
   tip.textContent = "P-X: klepni na místo, které chceš prozkoumat";
   tip.style.cssText = "position:fixed;top:8px;left:8px;right:8px;z-index:2147483647;background:#e44;color:#fff;"
     + "font:bold 14px sans-serif;padding:10px;border-radius:10px;text-align:center;pointer-events:none";

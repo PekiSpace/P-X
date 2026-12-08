@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
     private static final String HOME = "about:blank";
     private static final int REQ_FILE = 1;
     private static final int REQ_PERM = 2;
+    private static final int REQ_NOTIF = 7;
     private static final int REQ_QR = 3;
     private static final String DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -1340,11 +1341,19 @@ public class MainActivity extends Activity {
                 String m = ext == null ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
                 if (m != null) mime = m;
             }
+            String cookies = CookieManager.getInstance().getCookie(url);
+            String agent = ua != null ? ua : current.web.getSettings().getUserAgentString();
+            if (Build.VERSION.SDK_INT >= 29) {
+                // vlastní stahování ve službě v popředí – po přepnutí do jiné aplikace se nezruší
+                askNotifications();
+                DownloadService.start(this, url, name, mime, cookies, agent, referer);
+                toast("Stahuje se: " + name);
+                return;
+            }
             DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
             if (mime != null && !mime.isEmpty()) r.setMimeType(mime);
-            String cookies = CookieManager.getInstance().getCookie(url);
             if (cookies != null) r.addRequestHeader("Cookie", cookies);
-            r.addRequestHeader("User-Agent", ua != null ? ua : current.web.getSettings().getUserAgentString());
+            r.addRequestHeader("User-Agent", agent);
             if (referer != null && referer.startsWith("http")) r.addRequestHeader("Referer", referer);
             r.setTitle(name);
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
@@ -1354,6 +1363,15 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             toast("Stažení se nepovedlo");
         }
+    }
+
+    /** Android 13+: oznámení s průběhem stahování potřebují povolení – zeptá se jen poprvé. */
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        if (Prefs.of(this).getBoolean("notif_asked", false)) return;
+        Prefs.of(this).edit().putBoolean("notif_asked", true).apply();
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
     }
 
     /** Název z Content-Disposition, jinak z adresy; přípona se doplní jen podle známého typu (nikdy .bin). */
@@ -2073,26 +2091,28 @@ public class MainActivity extends Activity {
         head.addView(Ui.iconButton(this, "✕", v -> tabsOverlay.setVisibility(View.GONE)));
         col.addView(head);
 
+        // panely se řadí od spodu vpravo: první vpravo dole, druhý vlevo od něj, další řada nad nimi
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setPadding(dp(10), 0, dp(10), dp(12));
-        scroll.addView(grid);
+        grid.setGravity(Gravity.BOTTOM);
+        grid.setPadding(dp(10), dp(12), dp(10), 0);
+        scroll.addView(grid, new FrameLayout.LayoutParams(-1, -1));
         col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         Runnable[] fill = new Runnable[1];
         fill[0] = () -> {
             grid.removeAllViews();
             tabN.setText("Panely " + tabs.size());
-            LinearLayout row = null;
-            for (Tab t : tabs) {
-                if (row == null || row.getChildCount() == 2) {
-                    row = new LinearLayout(this);
-                    grid.addView(row, new LinearLayout.LayoutParams(-1, -2));
-                }
-                row.addView(tabCard(t, fill[0]), cardParams());
+            for (int i = 0; i < tabs.size(); i += 2) {
+                LinearLayout row = new LinearLayout(this);
+                if (i + 1 < tabs.size()) row.addView(tabCard(tabs.get(i + 1), fill[0]), cardParams());
+                else row.addView(new View(this), cardParams());
+                row.addView(tabCard(tabs.get(i), fill[0]), cardParams());
+                grid.addView(row, 0, new LinearLayout.LayoutParams(-1, -2));
             }
-            if (row != null && row.getChildCount() == 1) row.addView(new View(this), cardParams());
+            scroll.post(() -> scroll.scrollTo(0, Math.max(0, grid.getHeight() - scroll.getHeight())));
         };
         closeAll.setOnClickListener(v -> {
             for (Tab t : new ArrayList<>(tabs)) {
@@ -2594,11 +2614,6 @@ public class MainActivity extends Activity {
         btns.setPadding(0, dp(10), 0, 0);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(46), 1f);
         bp.setMargins(dp(3), 0, dp(3), 0);
-        if (x) btns.addView(button("Ukázat schované", () -> {
-            if (popup != null) popup.dismiss();
-            t.web.evaluateJavascript("(function(){var c=document.documentElement.classList;c.toggle('pb-show');return c.contains('pb-show');})()",
-                    v -> toast("true".equals(v) ? "Schované reklamy jsou vidět průhledně s důvodem" : "Reklamy zase schované"));
-        }), bp);
         btns.addView(button("Kopírovat", () -> {
             android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             cm.setPrimaryClip(android.content.ClipData.newPlainText("P-X diagnostika",

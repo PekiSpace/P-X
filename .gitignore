@@ -4,9 +4,6 @@ build/
 app/build/
 local.properties
 
-# Code On The Go – stav editoru a synchronizace
-.cg/
-
 # Výstupy
 *.apk
 *.aab
