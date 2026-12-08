@@ -951,9 +951,7 @@ public class MainActivity extends Activity {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = cb;
                 try {
-                    Intent i = params.createIntent();
-                    if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                    startActivityForResult(i, REQ_FILE);
+                    startActivityForResult(fileIntent(params), REQ_FILE);
                 } catch (Exception e) {
                     fileCallback = null;
                     return false;
@@ -1477,9 +1475,60 @@ public class MainActivity extends Activity {
             return;
         }
         if (req == REQ_FILE && fileCallback != null) {
-            fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+            fileCallback.onReceiveValue(pickedFiles(res, data));
             fileCallback = null;
         }
+    }
+
+    /**
+     * Výběr souborů pro web vždy ve správci souborů (Soubory Androidu) se všemi typy, které web povolí
+     * (createIntent bere jen první typ – na X by šly vybrat jen JPEGy), a s více soubory, když je web chce.
+     */
+    private Intent fileIntent(WebChromeClient.FileChooserParams params) {
+        java.util.LinkedHashSet<String> mimes = new java.util.LinkedHashSet<>();
+        String[] accept = params.getAcceptTypes();
+        if (accept != null) {
+            for (String a : accept) {
+                if (a == null) continue;
+                for (String t : a.split(",")) {
+                    t = t.trim().toLowerCase(java.util.Locale.ROOT);
+                    if (t.isEmpty()) continue;
+                    if (t.startsWith(".")) {
+                        String m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(t.substring(1));
+                        if (m != null) mimes.add(m);
+                    } else if (t.contains("/")) {
+                        mimes.add(t);
+                    }
+                }
+            }
+        }
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        if (mimes.isEmpty() || mimes.contains("*/*")) {
+            i.setType("*/*");
+        } else if (mimes.size() == 1) {
+            i.setType(mimes.iterator().next());
+        } else {
+            i.setType("*/*");
+            i.putExtra(Intent.EXTRA_MIME_TYPES, mimes.toArray(new String[0]));
+        }
+        if (params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        return i;
+    }
+
+    /** Vybrané soubory – jeden (getData) i víc najednou (ClipData), což parseResult neumí. */
+    private static Uri[] pickedFiles(int res, Intent data) {
+        if (res != RESULT_OK || data == null) return null;
+        List<Uri> l = new ArrayList<>();
+        android.content.ClipData clip = data.getClipData();
+        if (clip != null) {
+            for (int k = 0; k < clip.getItemCount(); k++) {
+                Uri u = clip.getItemAt(k).getUri();
+                if (u != null) l.add(u);
+            }
+        }
+        if (l.isEmpty() && data.getData() != null) l.add(data.getData());
+        return l.isEmpty() ? null : l.toArray(new Uri[0]);
     }
 
     // ------------------------------------------------------------------ lišta
