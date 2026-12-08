@@ -28,7 +28,7 @@ android {
                 storeFile = rootProject.file("signing/px-release.p12")
                 storeType = "pkcs12"
                 storePassword = releasePw
-                keyAlias = "pnet" // jméno klíče uvnitř souboru, bez hesla nejde změnit
+                keyAlias = "px"
                 keyPassword = releasePw
             }
         }
