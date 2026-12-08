@@ -10,7 +10,7 @@ const srv = http.createServer((req, res) => {
   if (u.startsWith("/assets/")) f = path.join(root, "app/src/main", u);
   else if (u.startsWith("/models/")) f = path.join(root, "tmpmodels", u.slice(8));
   else if (u === "/page.html") { res.writeHead(200, { "content-type": "text/html" }); return res.end(
-    `<html lang="en"><body><h1>Good morning</h1><p>The weather is nice today and I am going for a <a href="#">walk</a> with my dog.</p><code>do not translate</code><div id="later"></div></body></html>`); }
+    `<html lang="en"><body><h1>Good morning</h1><p>The weather is nice today and I am going for a <a href="#" id="lnk">walk</a> with my <b>old dog</b>.</p><div>Loose text in a mixed container<p>And a paragraph with <code>code()</code> inside.</p></div><code>do not translate</code><div id="later"></div></body></html>`); }
   if (!f || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { "content-type": f.endsWith(".js") ? "text/javascript" : f.endsWith(".html") ? "text/html" : "application/octet-stream" });
   fs.createReadStream(f).pipe(res);
@@ -48,6 +48,7 @@ await page.waitForTimeout(500);
 await pump();
 console.log("po doplnění:", await page.evaluate(() => document.body.innerText));
 await page.evaluate(() => window.__pxTr.restore());
+console.log("odkaz:", await page.evaluate(() => document.getElementById("lnk").outerHTML));
 console.log("původní:", await page.evaluate(() => document.body.innerText));
 await browser.close();
 srv.close();

@@ -73,7 +73,7 @@ function translate(texts) {
   try {
     for (const t of texts) {
       msgs.push_back(t);
-      opts.push_back({ qualityScores: false, alignment: false, html: false });
+      opts.push_back({ qualityScores: false, alignment: true, html: true });
     }
     res = models.length === 1
       ? svc.translate(models[0], msgs, opts)
