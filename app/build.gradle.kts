@@ -21,12 +21,6 @@ android {
     }
 
     signingConfigs {
-        getByName("debug") {
-            storeFile = rootProject.file("signing/px-debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
         // vydávací klíč: soubor je v repu, heslo jen v GitHub Secrets (PX_KEY_PASSWORD)
         val releasePw = System.getenv("PX_KEY_PASSWORD")
         if (!releasePw.isNullOrEmpty()) {
@@ -47,10 +41,6 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             // bez hesla (mimo GitHub) zůstane nepodepsané
             signingConfig = signingConfigs.findByName("release")
-        }
-        // sestavení z CoGo: vlastní balíček s ladicím klíčem, na telefonu vedle verze z Releases
-        getByName("debug") {
-            applicationIdSuffix = ".debug"
         }
     }
 
