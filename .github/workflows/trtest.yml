@@ -1,0 +1,33 @@
+# Jednorázový test překladu v Chromiu (spouští se ručně)
+name: Test překladu
+on:
+  workflow_dispatch:
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Překladač a model en-cs
+        run: |
+          set -e
+          W=app/src/main/assets/translator/bergamot-translator.wasm
+          curl -sfL -o "$W" https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-wasm/05082c31-aee8-4249-9e01-c1865afd7520.wasm
+          echo "a3a89d9ad0a4ed8f27bf3e403701b23f5709816f6376438503f2fa5b0182c2dc  $W" | sha256sum -c
+          RS=https://firefox.settings.services.mozilla.com/v1/buckets/main/collections
+          mkdir -p tmpmodels/en-cs
+          curl -sf "$RS/translations-models/records?fromLang=en&toLang=cs" | jq -c '[.data[] | select(.filter_expression=="" and (.version|test("^2\\.[0-9]+$")))] | group_by(.fileType) | map(max_by(.version|split(".")|map(tonumber)))' > sel.json
+          echo "{}" > tmpmodels/en-cs/files.json
+          for TY in $(jq -r '.[].fileType' sel.json); do
+            curl -sf -o tmpmodels/en-cs/$TY "https://firefox-settings-attachments.cdn.mozilla.net/$(jq -r ".[] | select(.fileType==\"$TY\") | .attachment.location" sel.json)"
+            jq --arg t $TY --arg n "$(jq -r ".[] | select(.fileType==\"$TY\") | .name" sel.json)" '.[$t]=$n' tmpmodels/en-cs/files.json > x && mv x tmpmodels/en-cs/files.json
+          done
+          cat tmpmodels/en-cs/files.json
+      - name: Test
+        run: |
+          npm i --no-save playwright@1 >/dev/null 2>&1
+          npx playwright install --with-deps chromium >/dev/null 2>&1
+          cp .github/trtest/serve-test.mjs ./serve-test.mjs
+          node serve-test.mjs

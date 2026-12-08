@@ -198,6 +198,9 @@ public class SettingsActivity extends Activity {
             toast("Weby se zase zeptají");
         });
 
+        c = card("Překlad");
+        modelsCard(c);
+
         c = card("Data");
         button(c, "Smazat cookies a data webů", () -> {
             CookieManager.getInstance().removeAllCookies(null);
@@ -332,6 +335,31 @@ public class SettingsActivity extends Activity {
 
     private void toast(String s) {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
+    /** Stažené jazykové modely Mozilly – klepnutím smazat. */
+    private void modelsCard(LinearLayout c) {
+        while (c.getChildCount() > 1) c.removeViewAt(1);
+        List<Object[]> l = Models.installed(this);
+        if (l.isEmpty()) note(c, "Zatím žádné jazykové modely. Stáhnou se při prvním překladu z daného jazyka.");
+        for (Object[] m : l) {
+            String key = (String) m[0];
+            long size = (Long) m[1];
+            TextView row = Ui.text(this, "✕  " + Models.pairName(key) + "  ·  " + String.format(java.util.Locale.ROOT, "%.0f MB", size / 1048576.0), 15, Ui.TEXT);
+            row.setPadding(0, dp(10), 0, dp(10));
+            row.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                    .setTitle("Smazat model " + Models.pairName(key) + "?")
+                    .setMessage("Při dalším překladu z tohoto jazyka se stáhne znovu.")
+                    .setPositiveButton("Smazat", (d, w) -> {
+                        Models.delete(this, key);
+                        modelsCard(c);
+                    })
+                    .setNegativeButton("Zrušit", null)
+                    .show());
+            c.addView(row);
+        }
+        note(c, "Překládá se v telefonu překladačem od Mozilly (stejný jako ve Firefoxu) – text stránky nikam neodchází. "
+                + "Jazykové modely se stahují jednou z Mozilly; do češtiny se překládá přes angličtinu.");
     }
 
     private LinearLayout card(String title) {

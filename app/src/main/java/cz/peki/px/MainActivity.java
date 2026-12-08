@@ -91,6 +91,10 @@ public class MainActivity extends Activity {
         /** Jméno z kroku přihlášení bez hesla (Google …) – použije se, když heslo přijde bez jména. */
         volatile String lastUser;
         volatile long lastUserAt;
+        /** překlad v telefonu: jazyk, ze kterého se překládá (null = nepřekládá se), a web, na kterém platí */
+        volatile String trSrc;
+        String trHost;
+        boolean trFailed;
         Bitmap thumb;
         /** Naposledy zablokované adresy a proč – podle nich se schovají prázdné obrázky a rámce po reklamách. */
         final java.util.LinkedHashMap<String, String> blocked = new java.util.LinkedHashMap<String, String>() {
@@ -136,6 +140,7 @@ public class MainActivity extends Activity {
     private AlertDialog permDialog;
     private Runnable afterPerm;     // co udělat po systémovém dotazu na oprávnění
     private FrameLayout tabsOverlay;
+    private Translator translator;
     private float swipeDownX, swipeDownY;
     private boolean swiping;
 
@@ -235,7 +240,15 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // překladač drží modely ve WebAssembly (stovky MB) – při nedostatku paměti pryč, příště se načte znovu
+        if (translator != null && level >= TRIM_MEMORY_RUNNING_LOW) translator.close();
+    }
+
+    @Override
     protected void onDestroy() {
+        if (translator != null) translator.close();
         for (Tab t : tabs) if (t.web != null) t.web.destroy();
         super.onDestroy();
     }
@@ -647,6 +660,12 @@ public class MainActivity extends Activity {
             tab = t;
         }
 
+        /** Překlad stránky: dávka textů (JSON pole) z translate.js – výsledek se vrátí do __pxTr.apply. */
+        @android.webkit.JavascriptInterface
+        public void trBatch(int id, String json) {
+            main.post(() -> translateBatch(tab, id, json));
+        }
+
         /** Byla tahle adresa zablokovaná? (obrázek / rámec po reklamě se pak schová) */
         @android.webkit.JavascriptInterface
         public boolean wasBlocked(String url) {
@@ -810,6 +829,8 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 if (HOME.equals(url) && !t.home()) return;
+                // překlad pokračuje na stejném webu, jinde se vypne
+                if (t.trSrc != null && !java.util.Objects.equals(t.trHost, Uri.parse(url).getHost())) t.trSrc = null;
                 t.url = url;
                 t.pageUrl = url;
                 t.progress = 0;
@@ -839,6 +860,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 t.progress = 100;
+                if (t.trSrc != null) view.evaluateJavascript(asset("translate.js"), null);
                 if (t == current) {
                     progress.setVisibility(View.GONE);
                     updateNav();
@@ -1878,8 +1900,13 @@ public class MainActivity extends Activity {
         if (page) row(card, R.drawable.ic_add_to_home_screen, "Přidat na plochu", () -> addToHome(current));
         if (page) row(card, R.drawable.ic_block, "Schovat prvek", () -> current.web.evaluateJavascript(picker(), null));
         if (page) row(card, R.drawable.ic_format_size, "Velikost písma", this::textSizeDialog);
-        if (page) row(card, R.drawable.ic_translate, isTranslated(current.url) ? "Původní stránka" : "Přeložit stránku",
-                () -> translate(current));
+        if (page) row(card, R.drawable.ic_translate, current.trSrc != null ? "Původní stránka" : "Přeložit stránku",
+                () -> translatePage(current));
+        if (page && current.trSrc != null) row(card, R.drawable.ic_translate, "Přeložit z jiného jazyka", () -> {
+            Tab t = current;
+            stopTranslate(t);
+            chooseSource(t);
+        });
         if (!page) row(card, R.drawable.ic_history, "Historie", this::showHistory);
         row(card, R.drawable.ic_key, "Hesla", () -> startActivity(new Intent(this, PasswordsActivity.class)));
         if (page) row(card, R.drawable.ic_list_alt, "Diagnostika blokování", this::showDiag);
@@ -2724,28 +2751,184 @@ public class MainActivity extends Activity {
         if (w != null) w.setLayout(-1, (int) (getResources().getDisplayMetrics().heightPixels * 0.75));
     }
 
-    /** Stránka přeložená Googlem (proxy translate.goog). */
-    private static boolean isTranslated(String url) {
-        String h = url == null ? null : Uri.parse(url).getHost();
-        return h != null && h.endsWith(".translate.goog");
-    }
+    // ------------------------------------------------------------------ překlad v telefonu (Mozilla Bergamot)
 
-    /** Překlad do češtiny přes Google Překladač (adresa stránky jde Googlu); znovu = původní stránka. */
-    private void translate(Tab t) {
-        if (isTranslated(t.url)) {
-            Uri u = Uri.parse(t.url);
-            String h = u.getHost();
-            String orig = h.substring(0, h.length() - ".translate.goog".length()).replace("--", "\u0000").replace('-', '.').replace("\u0000", "-");
-            Uri.Builder b = new Uri.Builder().scheme("https").authority(orig).encodedPath(u.getEncodedPath());
-            for (String k : u.getQueryParameterNames()) {
-                if (k.startsWith("_x_tr_")) continue;
-                for (String v : u.getQueryParameters(k)) b.appendQueryParameter(k, v);
-            }
-            if (u.getEncodedFragment() != null) b.encodedFragment(u.getEncodedFragment());
-            t.web.loadUrl(b.build().toString());
+    /** Přeložit stránku do češtiny, nebo (když už je přeložená) vrátit původní. */
+    private void translatePage(Tab t) {
+        if (t.trSrc != null) {
+            stopTranslate(t);
             return;
         }
-        t.web.loadUrl("https://translate.google.com/translate?sl=auto&tl=cs&hl=cs&u=" + Uri.encode(t.url));
+        String host = Uri.parse(t.url).getHost();
+        String saved = host == null ? null : Prefs.of(this).getString("trsrc:" + host, null);
+        if (saved != null) {
+            startTranslate(t, saved);
+            return;
+        }
+        t.web.evaluateJavascript("(document.documentElement.lang||'')", v -> {
+            String lang = v == null ? "" : v.replace("\"", "").trim().toLowerCase(java.util.Locale.ROOT);
+            lang = lang.split("[-_]")[0];
+            if (lang.equals("iw")) lang = "he";
+            if (lang.length() < 2 || lang.length() > 3 || lang.equals(Models.TARGET)) chooseSource(t);
+            else startTranslate(t, lang);
+        });
+    }
+
+    private void stopTranslate(Tab t) {
+        t.trSrc = null;
+        t.web.evaluateJavascript("window.__pxTr&&__pxTr.restore()", null);
+    }
+
+    /** Výběr jazyka stránky (když ho stránka neuvádí, nebo uvádí špatně) – pamatuje se pro web. */
+    private void chooseSource(Tab t) {
+        toast("Načítám seznam jazyků…");
+        new Thread(() -> {
+            List<String> langs;
+            try {
+                langs = Models.sources(this);
+            } catch (Exception e) {
+                main.post(() -> toast("Seznam jazyků nejde načíst: " + e.getMessage()));
+                return;
+            }
+            main.post(() -> {
+                if (isFinishing()) return;
+                langs.sort((a, b) -> Models.langName(a).compareTo(Models.langName(b)));
+                String[] names = new String[langs.size()];
+                for (int i = 0; i < names.length; i++) {
+                    String code = langs.get(i);
+                    boolean ready = true;
+                    for (String k : Models.needed(code)) if (!Models.has(this, k)) ready = false;
+                    names[i] = Models.langName(code) + (ready ? "  ✓" : "");
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("Z jakého jazyka překládat?")
+                        .setItems(names, (d, w) -> {
+                            String code = langs.get(w);
+                            String host = Uri.parse(t.url).getHost();
+                            if (host != null) Prefs.of(this).edit().putString("trsrc:" + host, code).apply();
+                            startTranslate(t, code);
+                        })
+                        .setNegativeButton("Zrušit", null)
+                        .show();
+            });
+        }).start();
+    }
+
+    /** Spustí překlad – chybějící modely nejdřív nabídne stáhnout (jednou, z Mozilly). */
+    private void startTranslate(Tab t, String src) {
+        List<String> missing = new ArrayList<>();
+        for (String k : Models.needed(src)) if (!Models.has(this, k)) missing.add(k);
+        if (missing.isEmpty()) {
+            t.trSrc = src;
+            t.trHost = Uri.parse(t.url).getHost();
+            t.trFailed = false;
+            if (translator == null) translator = new Translator(this, frame);
+            t.web.evaluateJavascript(asset("translate.js"), null);
+            toast("Překládám z jazyka: " + Models.langName(src));
+            return;
+        }
+        toast("Zjišťuji jazykové modely…");
+        new Thread(() -> {
+            List<Models.Plan> plans = new ArrayList<>();
+            long total = 0;
+            try {
+                for (String k : missing) {
+                    Models.Plan p = Models.plan(k);
+                    if (p == null) {
+                        main.post(() -> toast("Pro jazyk " + Models.langName(src) + " Mozilla model nemá"));
+                        return;
+                    }
+                    plans.add(p);
+                    total += p.bytes;
+                }
+            } catch (Exception e) {
+                main.post(() -> toast("Modely nejde zjistit: " + e.getMessage()));
+                return;
+            }
+            long sum = total;
+            main.post(() -> {
+                if (isFinishing()) return;
+                new AlertDialog.Builder(this)
+                        .setTitle("Stáhnout jazykové modely?")
+                        .setMessage("Pro překlad z jazyka " + Models.langName(src) + " je potřeba jednou stáhnout modely od Mozilly ("
+                                + mb(sum) + "). Pak se překládá jen v telefonu – text stránky nikam neodchází.")
+                        .setPositiveButton("Stáhnout", (d, w) -> downloadModels(plans, sum, () -> startTranslate(t, src)))
+                        .setNegativeButton("Zrušit", null)
+                        .show();
+            });
+        }).start();
+    }
+
+    private static String mb(long b) {
+        return String.format(java.util.Locale.ROOT, "%.0f MB", b / 1048576.0);
+    }
+
+    private void downloadModels(List<Models.Plan> plans, long total, Runnable then) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(12), dp(24), 0);
+        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000);
+        box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        TextView info = Ui.text(this, "0 z " + mb(total), 13, Ui.TEXT_DIM);
+        info.setPadding(0, dp(6), 0, 0);
+        box.addView(info);
+        java.util.concurrent.atomic.AtomicBoolean cancel = new java.util.concurrent.atomic.AtomicBoolean();
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Stahuji jazykové modely")
+                .setView(box)
+                .setNegativeButton("Zrušit", (d, w) -> cancel.set(true))
+                .setCancelable(false)
+                .show();
+        new Thread(() -> {
+            long[] last = {0};
+            try {
+                long done = 0;
+                for (Models.Plan p : plans) {
+                    Models.download(this, p, done, total, (at, all) -> {
+                        long now = android.os.SystemClock.uptimeMillis();
+                        if (now - last[0] < 250) return;
+                        last[0] = now;
+                        main.post(() -> {
+                            bar.setProgress((int) (at * 1000 / Math.max(1, all)));
+                            info.setText(mb(at) + " z " + mb(all));
+                        });
+                    }, cancel);
+                    done += p.bytes;
+                }
+                main.post(() -> {
+                    dlg.dismiss();
+                    if (!isFinishing()) then.run();
+                });
+            } catch (Exception e) {
+                main.post(() -> {
+                    dlg.dismiss();
+                    toast(cancel.get() ? "Stahování zrušeno" : "Modely se nepodařilo stáhnout: " + e.getMessage());
+                });
+            }
+        }).start();
+    }
+
+    /** Dávka textů ze stránky → překladač → zpátky do stránky. */
+    private void translateBatch(Tab t, int id, String json) {
+        if (t.trSrc == null || !tabs.contains(t)) return;
+        if (translator == null) translator = new Translator(this, frame);
+        translator.translate(Models.needed(t.trSrc), json, new Translator.Done() {
+            @Override
+            public void ok(String out) {
+                if (tabs.contains(t)) t.web.evaluateJavascript("window.__pxTr&&__pxTr.apply(" + id + "," + out + ")", null);
+            }
+
+            @Override
+            public void fail(String msg) {
+                if (!tabs.contains(t)) return;
+                t.web.evaluateJavascript("window.__pxTr&&__pxTr.fail(" + id + ")", null);
+                if (!t.trFailed) {
+                    t.trFailed = true;
+                    toast("Překlad selhal: " + msg);
+                }
+            }
+        });
     }
 
     private void printPdf() {

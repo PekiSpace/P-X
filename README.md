@@ -9,7 +9,8 @@ Lehký prohlížeč pro Android nad systémovým WebView. Balíček `cz.peki.px`
 - blokování reklam a sledování jako uBlock (EasyList, EasyPrivacy, uBlock filters, EasyList Czech/Slovak, aktualizace jednou denně) plus vestavěný seznam domén a vlastní hosts; obecná pravidla schovávání se vkládají jen pro třídy a id, které na stránce opravdu jsou, styly jako `adoptedStyleSheets` (do DOM stránky nic nepřibude); na X schovává reklamy No ads X
 - diagnostika blokování (menu): zablokované požadavky s pravidlem, povolení domény pro web, Prozkoumat místo (co schovává prvek / proč chybí obrázek)
 - správce hesel: nabídne uložení po přihlášení, „Vyplnit přihlášení“ po klepnutí do pole; hesla jen v telefonu, šifrovaná AES-256-GCM klíčem z úložiště klíčů Androidu, volitelně zamčená otiskem / zámkem obrazovky (BiometricPrompt, po ověření 5 minut); šifrovaná záloha s vlastním heslem (PBKDF2 + AES-256-GCM, soubor `.pxpw`), import CSV (Chrome, Firefox, Proton Pass, Bitwarden)
-- tmavé stránky, překlad přes Google, kamera / mikrofon / poloha jen na povolení
+- tmavé stránky, kamera / mikrofon / poloha jen na povolení
+- překlad stránky do češtiny v telefonu překladačem od Mozilly (Bergamot, stejný jako ve Firefoxu, WebAssembly v APK): text stránky nikam neodchází, jazykové modely se stáhnou jednou z Mozilly při prvním překladu z daného jazyka (do češtiny přes angličtinu); jazyk stránky se pozná podle stránky, jinak výběr (pamatuje se pro web); na stejném webu se překládá dál i po prokliku; modely jdou smazat v nastavení
 - lze nastavit jako výchozí prohlížeč
 
 Bez rozšíření, anonymních panelů a obnovy panelů. Telemetrie WebView a Safe Browsing jsou vypnuté.
@@ -18,4 +19,4 @@ APK se sestaví commitem s `[release]` ve zprávě (nebo ručním spuštěním w
 
 ## Licence
 
-GNU GPL v3 (soubor `LICENSE`).
+GNU GPL v3 (soubor `LICENSE`). Překladač Bergamot (`assets/translator/bergamot-translator.js` a `.wasm`, Mozilla) je pod MPL 2.0.
