@@ -35,6 +35,15 @@ final class Sites {
         p(c).edit().putBoolean("site:" + host + ":desktop", v).apply();
     }
 
+    /** Web bez HTTPS, který smí běžet přes nezabezpečené HTTP (povolené po dotazu). */
+    static boolean insecure(Context c, String host) {
+        return p(c).getBoolean("site:" + host.toLowerCase(java.util.Locale.ROOT) + ":http", false);
+    }
+
+    static void setInsecure(Context c, String host, boolean v) {
+        p(c).edit().putBoolean("site:" + host.toLowerCase(java.util.Locale.ROOT) + ":http", v).apply();
+    }
+
     static boolean noBlock(Context c, String host) {
         return p(c).getBoolean("site:" + host + ":noblock", false);
     }

@@ -81,7 +81,7 @@
     if (!el) return;
     const sel = selectorFor(el);
     try { el.style.setProperty("display", "none", "important"); } catch (e) {}
-    try { PX.hide(sel); } catch (e) {}
+    try { PX.hide(window.__pxK, sel); } catch (e) {}
     stop();
   });
   button("Zrušit", false, stop);

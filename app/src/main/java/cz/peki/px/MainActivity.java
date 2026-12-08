@@ -91,6 +91,11 @@ public class MainActivity extends Activity {
         /** Jméno z kroku přihlášení bez hesla (Google …) – použije se, když heslo přijde bez jména. */
         volatile String lastUser;
         volatile long lastUserAt;
+        /** klíč mostu PX pro hlavní stránku (nový při každém načtení) – vložené rámce a reklamy ho nemají */
+        volatile String key = "";
+        /** http adresa, kterou aplikace sama přepnula na https (při chybě https se nabídne nezabezpečené spojení) */
+        String upgradedFrom;
+        boolean loadFailed;
         /** překlad v telefonu: jazyk, ze kterého se překládá (null = nepřekládá se), a web, na kterém platí */
         volatile String trSrc;
         String trHost;
@@ -540,7 +545,10 @@ public class MainActivity extends Activity {
         t.url = url == null ? HOME : url;
         t.web = makeWeb(t);
         tabs.add(t);
-        if (!t.home()) t.web.loadUrl(t.url);
+        if (!t.home()) {
+            t.url = secure(t, t.url);
+            t.web.loadUrl(t.url);
+        }
         return t;
     }
 
@@ -557,6 +565,7 @@ public class MainActivity extends Activity {
         t.web.onResume();
         if (t.pending) {
             t.pending = false;
+            t.url = secure(t, t.url);
             t.web.loadUrl(t.url);
         }
         closeFind();
@@ -593,6 +602,7 @@ public class MainActivity extends Activity {
     }
 
     private void load(Tab t, String url) {
+        url = secure(t, url);
         if (t.home() && !HOME.equals(url)) t.fromHome = true;
         t.url = url;
         t.pageUrl = url;
@@ -662,8 +672,15 @@ public class MainActivity extends Activity {
 
         /** Překlad stránky: dávka textů (JSON pole) z translate.js – výsledek se vrátí do __pxTr.apply. */
         @android.webkit.JavascriptInterface
-        public void trBatch(int id, String json) {
+        public void trBatch(String key, int id, String json) {
+            if (!ok(key)) return;
             main.post(() -> translateBatch(tab, id, json));
+        }
+
+        /** Volá to hlavní stránka panelu (zná klíč), ne vložený rámec ani reklama? */
+        private boolean ok(String key) {
+            String k = tab.key;
+            return key != null && !k.isEmpty() && k.equals(key);
         }
 
         /** Byla tahle adresa zablokovaná? (obrázek / rámec po reklamě se pak schová) */
@@ -721,7 +738,8 @@ public class MainActivity extends Activity {
 
         /** Správce hesel: jméno z kroku přihlášení, kde ještě není heslo. */
         @android.webkit.JavascriptInterface
-        public void loginUser(String user) {
+        public void loginUser(String key, String user) {
+            if (!ok(key)) return;
             if (user == null || user.isEmpty() || user.length() > 200) return;
             tab.lastUser = user;
             tab.lastUserAt = System.currentTimeMillis();
@@ -729,14 +747,16 @@ public class MainActivity extends Activity {
 
         /** Správce hesel: stránka odeslala přihlášení – nabídnout uložení (web se bere z adresy panelu). */
         @android.webkit.JavascriptInterface
-        public void loginSave(String user, String pass) {
+        public void loginSave(String key, String user, String pass) {
+            if (!ok(key)) return;
             if (pass == null || pass.isEmpty() || pass.length() > 500 || user != null && user.length() > 300) return;
             main.post(() -> offerSave(tab, user, pass));
         }
 
         /** Správce hesel: klepnutí do pole jména / hesla – nabídnout vyplnění. */
         @android.webkit.JavascriptInterface
-        public void loginFocus() {
+        public void loginFocus(String key) {
+            if (!ok(key)) return;
             main.post(() -> offerFill(tab));
         }
 
@@ -747,7 +767,8 @@ public class MainActivity extends Activity {
         }
 
         @android.webkit.JavascriptInterface
-        public void hide(String selector) {
+        public void hide(String key, String selector) {
+            if (!ok(key)) return;
             main.post(() -> {
                 String host = Uri.parse(tab.url).getHost();
                 if (host == null || selector == null || selector.isEmpty() || selector.length() > 500) return;
@@ -823,12 +844,46 @@ public class MainActivity extends Activity {
         w.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                return external(req.getUrl());
+                Uri u = req.getUrl();
+                // jen HTTPS: http adresa (i přesměrování) jde přes https, pokud web nemá povolené nezabezpečené spojení
+                if (req.isForMainFrame() && "http".equalsIgnoreCase(u.getScheme())) {
+                    // https přesměroval zpátky na tu samou http adresu – web https neumí
+                    if (u.toString().equals(t.upgradedFrom)) {
+                        httpsFailed(t, Uri.parse("https://" + u.toString().substring(7)));
+                        return true;
+                    }
+                    String sec = secure(t, u.toString());
+                    if (!sec.equals(u.toString())) {
+                        view.loadUrl(sec);
+                        return true;
+                    }
+                    return false;
+                }
+                return external(u, req.hasGesture());
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req, android.webkit.WebResourceError err) {
+                if (!req.isForMainFrame()) return;
+                t.loadFailed = true;
+                httpsFailed(t, req.getUrl());
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, android.webkit.SslErrorHandler h, android.net.http.SslError e) {
+                h.cancel();
+                try {
+                    httpsFailed(t, Uri.parse(e.getUrl()));
+                } catch (Exception ignored) {
+                }
             }
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 if (HOME.equals(url) && !t.home()) return;
+                t.key = newKey();
+                t.loadFailed = false;
+                if (t.upgradedFrom != null && !java.util.Objects.equals(Uri.parse(t.upgradedFrom).getHost(), Uri.parse(url).getHost())) t.upgradedFrom = null;
                 // překlad pokračuje na stejném webu, jinde se vypne
                 if (t.trSrc != null && !java.util.Objects.equals(t.trHost, Uri.parse(url).getHost())) t.trSrc = null;
                 t.url = url;
@@ -852,6 +907,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageCommitVisible(WebView view, String url) {
+                view.evaluateJavascript(keyJs(t), null);
                 // starý WebView bez skriptů na začátku stránky – styly aspoň po prvním vykreslení
                 if (t.filters == null) view.evaluateJavascript(Filters.START_SCRIPT, null);
                 if (t.logins == null) view.evaluateJavascript(asset("logins.js"), null);
@@ -860,7 +916,9 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 t.progress = 100;
-                if (t.trSrc != null) view.evaluateJavascript(asset("translate.js"), null);
+                view.evaluateJavascript(keyJs(t), null);
+                if (!t.loadFailed && "https".equalsIgnoreCase(Uri.parse(url).getScheme())) t.upgradedFrom = null;   // https funguje
+                if (t.trSrc != null) view.evaluateJavascript(keyJs(t) + asset("translate.js"), null);
                 if (t == current) {
                     progress.setVisibility(View.GONE);
                     updateNav();
@@ -1026,7 +1084,7 @@ public class MainActivity extends Activity {
         s.setSupportMultipleWindows(true);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(true);
+        s.setAllowContentAccess(false);
         s.setMediaPlaybackRequiresUserGesture(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setSafeBrowsingEnabled(false);
@@ -1145,32 +1203,119 @@ public class MainActivity extends Activity {
         return p != null && p.matches(".*/(photo|video)/\\d+/?");
     }
 
-    /** Odkazy mimo web (mailto:, tel:, intent://, obchod …) otevře jiná aplikace. */
-    private boolean external(Uri uri) {
+    /**
+     * Odkazy mimo web (mailto:, tel:, intent://, obchod …) otevře jiná aplikace – po klepnutí hned,
+     * bez klepnutí (přesměrování, skript) jen po dotazu.
+     */
+    private boolean external(Uri uri, boolean gesture) {
         String s = uri.getScheme();
         if (s == null) return false;
-        s = s.toLowerCase();
+        s = s.toLowerCase(java.util.Locale.ROOT);
         if (s.equals("http") || s.equals("https") || s.equals("about") || s.equals("data") || s.equals("blob")
                 || s.equals("javascript")) return false;
+        Intent i;
+        String fallback = null;
         try {
             if (s.equals("intent")) {
-                Intent i = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME);
+                i = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME);
                 i.addCategory(Intent.CATEGORY_BROWSABLE);
                 i.setComponent(null);
                 i.setSelector(null);
-                try {
-                    startActivity(i);
-                } catch (Exception e) {
-                    String fb = i.getStringExtra("browser_fallback_url");
-                    if (fb != null && current != null) current.web.loadUrl(fb);
-                }
+                fallback = i.getStringExtra("browser_fallback_url");
+                // náhradní adresa jen webová
+                if (fallback != null && !fallback.matches("(?i)^https?://.*")) fallback = null;
             } else {
-                startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+                i = new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE);
             }
         } catch (Exception e) {
             toast("Žádná aplikace to neotevře");
+            return true;
         }
+        String fb = fallback;
+        if (gesture) {
+            openExternal(i, fb);
+            return true;
+        }
+        String app = null;
+        try {
+            android.content.pm.ResolveInfo ri = getPackageManager().resolveActivity(i, 0);
+            if (ri != null && !getPackageName().equals(ri.activityInfo.packageName)) app = ri.loadLabel(getPackageManager()).toString();
+        } catch (Exception ignored) {
+        }
+        if (app == null && fb != null && current != null) {
+            // aplikace není – rovnou náhradní stránka
+            current.web.loadUrl(secure(current, fb));
+            return true;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Otevřít jinou aplikaci?")
+                .setMessage("Web chce otevřít " + (app != null ? "aplikaci " + app : "jinou aplikaci") + ".")
+                .setPositiveButton("Otevřít", (d, w) -> openExternal(i, fb))
+                .setNegativeButton("Ne", (d, w) -> {
+                    if (fb != null && current != null) current.web.loadUrl(secure(current, fb));
+                })
+                .show();
         return true;
+    }
+
+    private void openExternal(Intent i, String fallback) {
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            if (fallback != null && current != null) current.web.loadUrl(secure(current, fallback));
+            else toast("Žádná aplikace to neotevře");
+        }
+    }
+
+    // ------------------------------------------------------------------ jen HTTPS
+
+    /** http → https, pokud web nemá povolené nezabezpečené spojení. Ostatní adresy beze změny. */
+    private String secure(Tab t, String url) {
+        if (url == null || !url.regionMatches(true, 0, "http://", 0, 7)) return url;
+        String host = Uri.parse(url).getHost();
+        if (host == null || Sites.insecure(this, host)) return url;
+        if (t != null) t.upgradedFrom = url;
+        return "https://" + url.substring(7);
+    }
+
+    /** https na webu, který jsme sami přepnuli z http, nejde – zeptat se na nezabezpečené spojení (pamatuje se). */
+    private void httpsFailed(Tab t, Uri failed) {
+        if (t.upgradedFrom == null || failed == null || !"https".equalsIgnoreCase(failed.getScheme())) return;
+        Uri orig = Uri.parse(t.upgradedFrom);
+        String host = orig.getHost();
+        if (host == null || !host.equalsIgnoreCase(failed.getHost())) return;
+        String http = t.upgradedFrom;
+        t.upgradedFrom = null;
+        main.post(() -> {
+            if (isFinishing() || !tabs.contains(t)) return;
+            new AlertDialog.Builder(this)
+                    .setTitle("Web neumí zabezpečené spojení")
+                    .setMessage(host + " se nedá otevřít přes HTTPS. Nezabezpečené spojení (HTTP) může kdokoli po cestě číst i měnit. "
+                            + "Odpověď se pro web zapamatuje – změníš ji v nastavení webu.")
+                    .setPositiveButton("Otevřít nezabezpečeně", (d, w) -> {
+                        Sites.setInsecure(this, host, true);
+                        t.web.loadUrl(http);
+                    })
+                    .setNegativeButton("Zpět", null)
+                    .show();
+        });
+    }
+
+    // ------------------------------------------------------------------ klíč mostu PX
+
+    private static final java.security.SecureRandom RNG = new java.security.SecureRandom();
+
+    private static String newKey() {
+        byte[] b = new byte[16];
+        RNG.nextBytes(b);
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format(java.util.Locale.ROOT, "%02x", x));
+        return sb.toString();
+    }
+
+    /** Klíč do hlavní stránky (evaluateJavascript běží jen v hlavním rámci). */
+    private static String keyJs(Tab t) {
+        return "window.__pxK=" + org.json.JSONObject.quote(t.key) + ";";
     }
 
     // ------------------------------------------------------------------ kamera, mikrofon, poloha pro weby
@@ -1947,7 +2092,7 @@ public class MainActivity extends Activity {
             current.web.reload();
         });
         if (page) row(card, R.drawable.ic_add_to_home_screen, "Přidat na plochu", () -> addToHome(current));
-        if (page) row(card, R.drawable.ic_block, "Schovat prvek", () -> current.web.evaluateJavascript(picker(), null));
+        if (page) row(card, R.drawable.ic_block, "Schovat prvek", () -> current.web.evaluateJavascript(keyJs(current) + picker(), null));
         if (page) row(card, R.drawable.ic_format_size, "Velikost písma", this::textSizeDialog);
         if (page) row(card, R.drawable.ic_translate, current.trSrc != null ? "Původní stránka" : "Přeložit stránku",
                 () -> translatePage(current));
@@ -2078,6 +2223,10 @@ public class MainActivity extends Activity {
         c.addView(siteSwitch("Blokovat reklamy", !Sites.noBlock(this, host), v -> {
             Sites.setNoBlock(this, host, !v);
             t.web.reload();
+        }));
+        if (Sites.insecure(this, host)) c.addView(siteSwitch("Povolit nezabezpečené spojení (HTTP)", true, v -> {
+            Sites.setInsecure(this, host, v);
+            if (!v) toast("Web se zase otevře jen přes HTTPS");
         }));
         List<String> rules = Sites.hidden(this, host);
         if (!rules.isEmpty()) {
@@ -2872,7 +3021,7 @@ public class MainActivity extends Activity {
             t.trHost = Uri.parse(t.url).getHost();
             t.trFailed = false;
             if (translator == null) translator = new Translator(this, frame);
-            t.web.evaluateJavascript(asset("translate.js"), null);
+            t.web.evaluateJavascript(keyJs(t) + asset("translate.js"), null);
             toast("Překládám z jazyka: " + Models.langName(src));
             return;
         }

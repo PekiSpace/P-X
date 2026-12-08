@@ -3,8 +3,8 @@ plugins {
 }
 
 /** P-X – lehký prohlížeč nad systémovým WebView. */
-val appVersionCode = 6
-val appVersionName = "1.5"
+val appVersionCode = 7
+val appVersionName = "1.6"
 
 the<BasePluginExtension>().archivesName.set("P-X-$appVersionName")
 

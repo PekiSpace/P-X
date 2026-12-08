@@ -15,6 +15,8 @@ Lehký prohlížeč pro Android nad systémovým WebView. Balíček `cz.peki.px`
 
 Bez rozšíření, anonymních panelů a obnovy panelů. Telemetrie WebView a Safe Browsing jsou vypnuté.
 
+Zabezpečení: jen HTTPS (http adresy i přesměrování jdou přes https; když web https neumí, zeptá se a odpověď si pamatuje – zrušit jde v nastavení webu), jiné aplikace se z webu otevírají bez klepnutí jen po dotazu, most mezi stránkou a aplikací přijímá příkazy (hesla, schování prvku, překlad) jen od hlavní stránky panelu s tajným klíčem pro každé načtení – vložené rámce a reklamy ne, WebView nemá přístup k souborům ani `content://`.
+
 APK se sestaví commitem s `[release]` ve zprávě (nebo ručním spuštěním workflow) a objeví se v Releases (tag `vX`). Podpis vydávacím klíčem `signing/px-release.p12`, heslo v secretu `PX_KEY_PASSWORD`.
 
 ## Licence

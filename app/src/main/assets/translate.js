@@ -166,7 +166,7 @@
     busy = true;
     const id = seq++;
     pending.set(id, units);
-    PX.trBatch(id, JSON.stringify(htmls));
+    PX.trBatch(window.__pxK, id, JSON.stringify(htmls));
   }
 
   function setText(n, value) {

@@ -35,7 +35,7 @@
       const root = scope && scope.querySelectorAll ? scope : document;
       for (const u of root.querySelectorAll("input")) {
         if (textLike(u) && vis(u) && u.value && (userish(u) || (u.type || "").toLowerCase() === "email")) {
-          try { B.loginUser(u.value); } catch (x) { }
+          try { B.loginUser(window.__pxK, u.value); } catch (x) { }
           break;
         }
       }
@@ -47,7 +47,7 @@
     const key = (u ? u.value : "") + "\u0001" + pw.value;
     if (key === last) return;
     last = key;
-    try { B.loginSave(u ? u.value : "", pw.value); } catch (x) { }
+    try { B.loginSave(window.__pxK, u ? u.value : "", pw.value); } catch (x) { }
   };
   document.addEventListener("submit", (e) => grab(e.target), true);
   document.addEventListener("click", (e) => {
@@ -65,6 +65,6 @@
     if (!t || t.tagName !== "INPUT") return;
     const isPw = (t.type || "").toLowerCase() === "password";
     const isUser = textLike(t) && (userish(t) || pwIn(t.form || document).length > 0 && t.form != null);
-    if (isPw || isUser) { try { B.loginFocus(); } catch (x) { } }
+    if (isPw || isUser) { try { B.loginFocus(window.__pxK); } catch (x) { } }
   }, true);
 })();
