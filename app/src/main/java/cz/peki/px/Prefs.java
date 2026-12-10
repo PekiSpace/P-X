@@ -20,6 +20,7 @@ final class Prefs {
     static final String STATUS_BAR = "status_bar";  // zobrazovat stavový řádek
     static final String PW_SAVE = "pw_save";        // nabízet uložení hesel
     static final String PW_LOCK = "pw_lock";        // hesla zamčená otiskem / zámkem obrazovky
+    static final String DEEPL_KEY = "deepl_key";    // API klíč DeepL pro překlad stránek
 
     /** klíč, název, adresa hledání (%s = dotaz) */
     static final String[][] ENGINES = {
@@ -49,6 +50,10 @@ final class Prefs {
 
     static String barMode(Context c) {
         return "fixed".equals(of(c).getString(BAR_MODE, "auto")) ? "fixed" : "auto";
+    }
+
+    static String deeplKey(Context c) {
+        return of(c).getString(DEEPL_KEY, "").trim();
     }
 
     static boolean adblock(Context c) {

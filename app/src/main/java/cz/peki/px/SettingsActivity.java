@@ -199,7 +199,7 @@ public class SettingsActivity extends Activity {
         });
 
         c = card("Překlad");
-        modelsCard(c);
+        translateCard(c);
 
         c = card("Data");
         button(c, "Smazat cookies a data webů", () -> {
@@ -337,29 +337,39 @@ public class SettingsActivity extends Activity {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
 
-    /** Stažené jazykové modely Mozilly – klepnutím smazat. */
-    private void modelsCard(LinearLayout c) {
+    /** Překlad stránek: Google bez klíče, DeepL s vlastním API klíčem. */
+    private void translateCard(LinearLayout c) {
         while (c.getChildCount() > 1) c.removeViewAt(1);
-        List<Object[]> l = Models.installed(this);
-        if (l.isEmpty()) note(c, "Zatím žádné jazykové modely. Stáhnou se při prvním překladu z daného jazyka.");
-        for (Object[] m : l) {
-            String key = (String) m[0];
-            long size = (Long) m[1];
-            TextView row = Ui.text(this, "✕  " + Models.pairName(key) + "  ·  " + String.format(java.util.Locale.ROOT, "%.0f MB", size / 1048576.0), 15, Ui.TEXT);
-            row.setPadding(0, dp(10), 0, dp(10));
-            row.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
-                    .setTitle("Smazat model " + Models.pairName(key) + "?")
-                    .setMessage("Při dalším překladu z tohoto jazyka se stáhne znovu.")
-                    .setPositiveButton("Smazat", (d, w) -> {
-                        Models.delete(this, key);
-                        modelsCard(c);
+        String key = Prefs.deeplKey(this);
+        note(c, "Stránku přeložíš do češtiny v menu → Přeložit přes Google nebo Přeložit přes DeepL. "
+                + "Text stránky se při tom pošle vybrané službě. Google funguje bez klíče, DeepL potřebuje vlastní API klíč "
+                + "(zdarma DeepL API Free, 500 000 znaků měsíčně, na deepl.com/pro-api).");
+        label(c, key.isEmpty() ? "Klíč DeepL: nenastavený" : "Klíč DeepL: …" + key.substring(Math.max(0, key.length() - 6)));
+        button(c, key.isEmpty() ? "Zadat klíč DeepL" : "Změnit klíč DeepL", () -> {
+            android.widget.EditText e = new android.widget.EditText(this);
+            e.setSingleLine(true);
+            e.setHint("API klíč DeepL");
+            e.setText(key);
+            e.setTextColor(Ui.TEXT);
+            e.setHintTextColor(Ui.TEXT_DIM);
+            e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+            android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+            box.setPadding(dp(20), dp(8), dp(20), 0);
+            box.addView(e);
+            new AlertDialog.Builder(this)
+                    .setTitle("Klíč pro DeepL")
+                    .setView(box)
+                    .setPositiveButton("Uložit", (d, w) -> {
+                        prefs.edit().putString(Prefs.DEEPL_KEY, e.getText().toString().trim()).apply();
+                        translateCard(c);
                     })
                     .setNegativeButton("Zrušit", null)
-                    .show());
-            c.addView(row);
-        }
-        note(c, "Překládá se v telefonu překladačem od Mozilly (stejný jako ve Firefoxu) – text stránky nikam neodchází. "
-                + "Jazykové modely se stahují jednou z Mozilly; do češtiny se překládá přes angličtinu.");
+                    .show();
+        });
+        if (!key.isEmpty()) button(c, "Smazat klíč DeepL", () -> {
+            prefs.edit().remove(Prefs.DEEPL_KEY).apply();
+            translateCard(c);
+        });
     }
 
     private LinearLayout card(String title) {

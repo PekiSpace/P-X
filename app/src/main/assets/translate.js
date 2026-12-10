@@ -1,4 +1,4 @@
-// P-X: překlad stránky v telefonu (Mozilla Bergamot). Texty stránky jdou jen do aplikace, nikam na internet.
+// P-X: překlad stránky do češtiny. Texty jdou do aplikace a ta je pošle vybrané službě (Google Překladač / DeepL).
 //
 // Překládá po celcích: odstavec / nadpis / příspěvek i s odkazy a zvýrazněním uvnitř jde do překladače jako jedna
 // věta (HTML s očíslovanými značkami), takže překlad drží souvislosti. Výsledek se pak vrátí do PŮVODNÍCH textových

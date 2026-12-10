@@ -20,6 +20,3 @@ Thumbs.db
 # (PX_KEY_PASSWORD); jiné .p12 do repa nepatří
 *.p12
 !signing/px-release.p12
-
-# překladač Mozilly (WebAssembly) – stahuje se při sestavení na GitHubu
-app/src/main/assets/translator/bergamot-translator.wasm
