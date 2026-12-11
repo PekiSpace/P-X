@@ -90,6 +90,8 @@ public class MainActivity extends Activity {
         ScriptHandler xads, filters, logins, xvid;
         /** poslední dotyk ve stránce (px) – podržení prstu na videu na X */
         float touchX, touchY;
+        /** videa, která přehrávač na X stahoval ze sítě: ID média → adresa (MP4, jinak HLS), nejnovější na konci */
+        final java.util.LinkedHashMap<String, String> xMedia = new java.util.LinkedHashMap<>();
         /** Jméno z kroku přihlášení bez hesla (Google …) – použije se, když heslo přijde bez jména. */
         volatile String lastUser;
         volatile long lastUserAt;
@@ -794,7 +796,12 @@ public class MainActivity extends Activity {
             float d = getResources().getDisplayMetrics().density;
             String js = "window.__pxVid?__pxVid.at(" + Math.round(t.touchX / d) + "," + Math.round(t.touchY / d) + "):''";
             w.evaluateJavascript(js, val -> {
-                if (videoMenu(t, val)) w.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                String miss = videoMiss(val);
+                if (miss != null) {
+                    // video na místě je, ale v datech k němu MP4 není – zkusit, co přehrávač stahoval ze sítě
+                    w.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    videoFromNet(t, miss, () -> toast("K tomuhle videu jsem adresu MP4 nenašel – detaily v Diagnostice blokování"));
+                } else if (videoMenu(t, val)) w.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
             });
         };
         w.setOnTouchListener((v, ev) -> {
@@ -961,6 +968,7 @@ public class MainActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                if ("video.twimg.com".equals(req.getUrl().getHost())) noteXVideo(t, req.getUrl().toString());
                 if (req.isForMainFrame() || !Prefs.adblock(MainActivity.this)) return null;
                 Uri page = null;
                 try {
@@ -1509,6 +1517,83 @@ public class MainActivity extends Activity {
                 .setItems(names, (d, w) -> qualityMenu(t, list.optJSONObject(w)))
                 .show();
         return true;
+    }
+
+    private static final java.util.regex.Pattern X_MEDIA =
+            java.util.regex.Pattern.compile("/(amplify_video|ext_tw_video|tweet_video)/([A-Za-z0-9_-]+)");
+
+    /** Co přehrávač na X stahuje z video.twimg.com (jako prohlížeče, které video chytají ze sítě). Volá se z vlákna WebView. */
+    private void noteXVideo(Tab t, String url) {
+        java.util.regex.Matcher m = X_MEDIA.matcher(url);
+        if (!m.find()) return;
+        String key = m.group(2);
+        String path = Uri.parse(url).getPath();
+        boolean mp4 = path != null && path.endsWith(".mp4");
+        boolean hls = path != null && path.endsWith(".m3u8");
+        if (!mp4 && !hls) return;   // kousky videa (.m4s, .ts) nic nového neřeknou
+        boolean fresh;
+        synchronized (t.xMedia) {
+            String old = t.xMedia.remove(key);
+            fresh = old == null;
+            // přímé MP4 má přednost před HLS
+            t.xMedia.put(key, mp4 || old == null ? url : old);
+            while (t.xMedia.size() > 40) t.xMedia.remove(t.xMedia.keySet().iterator().next());
+        }
+        if (fresh) Diag.add("VIDEA síť: přehrává " + m.group(1) + "/" + key + (mp4 ? " (MP4)" : " (HLS)"));
+    }
+
+    /** Výsledek __pxVid.at/post „?ID“ = video na stránce je, ale bez adres MP4; vrátí ID (může být prázdné), jinak null. */
+    private static String videoMiss(String json) {
+        try {
+            String raw = json == null ? "" : new org.json.JSONTokener(json).nextValue().toString();
+            return raw.startsWith("?") ? raw.substring(1) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Záloha, když v datech X adresa MP4 není: ID média ze stránky, jinak videa, která přehrávač naposledy stahoval.
+     * Nejdřív se zeptá skriptu na adresy k těm ID, pak zkusí přímé MP4 ze sítě (GIFy, starší videa).
+     */
+    private void videoFromNet(Tab t, String key, Runnable none) {
+        List<String> keys = new ArrayList<>();
+        if (key != null && !key.isEmpty()) keys.add(key);
+        List<String> net;
+        synchronized (t.xMedia) {
+            net = new ArrayList<>(t.xMedia.keySet());
+        }
+        java.util.Collections.reverse(net);
+        if (keys.isEmpty()) for (int i = 0; i < Math.min(3, net.size()); i++) keys.add(net.get(i));
+        if (keys.isEmpty()) {
+            Diag.add("VIDEA: na stránce je video, ale přehrávač ze sítě nic nestahoval a v datech adresa není");
+            none.run();
+            return;
+        }
+        org.json.JSONArray ks = new org.json.JSONArray(keys);
+        t.web.evaluateJavascript("window.__pxVid&&__pxVid.media?__pxVid.media(" + ks + "):''", v -> {
+            if (videoMenu(t, v)) return;
+            for (String k : keys) {
+                String u;
+                synchronized (t.xMedia) {
+                    u = t.xMedia.get(k);
+                }
+                if (u != null && Uri.parse(u).getPath() != null && Uri.parse(u).getPath().endsWith(".mp4")) {
+                    try {
+                        org.json.JSONObject q = new org.json.JSONObject().put("url", u);
+                        java.util.regex.Matcher m = java.util.regex.Pattern.compile("/(\\d+)x(\\d+)/").matcher(u);
+                        if (m.find()) q.put("w", Integer.parseInt(m.group(1))).put("h", Integer.parseInt(m.group(2)));
+                        qualityMenu(t, new org.json.JSONObject()
+                                .put("gif", u.contains("/tweet_video/"))
+                                .put("variants", new org.json.JSONArray().put(q)));
+                        return;
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            Diag.add("VIDEA: k " + String.join(", ", keys) + " mám jen HLS ze sítě, adresa MP4 v datech X není");
+            none.run();
+        });
     }
 
     private void qualityMenu(Tab t, org.json.JSONObject v) {
@@ -2172,7 +2257,10 @@ public class MainActivity extends Activity {
         if (page && isX(current.url) && current.url.contains("/status/")) row(card, R.drawable.ic_download, "Stáhnout video", () -> {
             Tab t = current;
             t.web.evaluateJavascript("window.__pxVid?__pxVid.post():''", v -> {
-                if (!videoMenu(t, v)) toast("V příspěvku jsem video nenašel – zkus stránku načíst znovu");
+                Runnable none = () -> toast("V příspěvku jsem video nenašel – detaily v Diagnostice blokování");
+                String miss = videoMiss(v);
+                if (miss != null) videoFromNet(t, miss, none);
+                else if (!videoMenu(t, v)) videoFromNet(t, "", none);
             });
         });
         if (page && current.trEngine != null) row(card, R.drawable.ic_translate, "Původní stránka", () -> stopTranslate(current));
