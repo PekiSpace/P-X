@@ -787,6 +787,16 @@ public class MainActivity extends Activity {
         // směr podle tahu prstem – funguje i na webech, které rolují vnitřní prvek (scrollY zůstává 0)
         float[] lastY = {0, 0};      // poslední Y, začátek tahu za horní okraj
         boolean[] pulling = {false};
+        // podržení prstu na videu na X – vlastní časovač (přehrávač X si dotyk nechá a podržení WebView nepřijde)
+        float slop = dp(12);
+        Runnable xHold = () -> {
+            if (!isX(t.url)) return;
+            float d = getResources().getDisplayMetrics().density;
+            String js = "window.__pxVid?__pxVid.at(" + Math.round(t.touchX / d) + "," + Math.round(t.touchY / d) + "):''";
+            w.evaluateJavascript(js, val -> {
+                if (videoMenu(t, val)) w.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            });
+        };
         w.setOnTouchListener((v, ev) -> {
             switch (ev.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
@@ -794,8 +804,14 @@ public class MainActivity extends Activity {
                     t.touchY = ev.getY();
                     lastY[0] = ev.getY();
                     pulling[0] = false;
+                    main.removeCallbacks(xHold);
+                    if (isX(t.url)) main.postDelayed(xHold, 550);
+                    break;
+                case android.view.MotionEvent.ACTION_POINTER_DOWN:
+                    main.removeCallbacks(xHold);
                     break;
                 case android.view.MotionEvent.ACTION_MOVE: {
+                    if (Math.abs(ev.getX() - t.touchX) > slop || Math.abs(ev.getY() - t.touchY) > slop) main.removeCallbacks(xHold);
                     float dy = lastY[0] - ev.getY();
                     lastY[0] = ev.getY();
                     if (t == current && ev.getPointerCount() == 1) onPageScroll(1, Math.round(dy));
@@ -820,6 +836,7 @@ public class MainActivity extends Activity {
                 }
                 case android.view.MotionEvent.ACTION_UP:
                 case android.view.MotionEvent.ACTION_CANCEL:
+                    main.removeCallbacks(xHold);
                     if (t == current) onPageTouchEnd();
                     if (pulling[0]) {
                         pulling[0] = false;
@@ -1448,13 +1465,6 @@ public class MainActivity extends Activity {
         WebView.HitTestResult h = t.web.getHitTestResult();
         int type = h.getType();
         String extra = h.getExtra();
-        if (isX(t.url) && (extra == null || type == WebView.HitTestResult.UNKNOWN_TYPE)) {
-            // video na X se přehrává po kouscích – adresu MP4 zná xvideo.js z dat příspěvku
-            float d = getResources().getDisplayMetrics().density;
-            String js = "window.__pxVid?__pxVid.at(" + Math.round(t.touchX / d) + "," + Math.round(t.touchY / d) + "):''";
-            t.web.evaluateJavascript(js, v -> videoMenu(t, v));
-            return false;
-        }
         if (extra == null) return false;
         if (type == WebView.HitTestResult.SRC_ANCHOR_TYPE) {
             linkMenu(extra, null);

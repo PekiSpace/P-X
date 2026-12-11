@@ -68,10 +68,32 @@
     }
   };
 
-  const take = (text) => {
-    if (!text || text.length < 20 || text.indexOf("video_info") < 0) return;
+  const log = (s) => { try { if (window.PX && PX.log) PX.log(String(s).slice(0, 300)); } catch (e) {} };
+  const opOf = (url) => {
+    const m = /\/graphql\/[^/]+\/([A-Za-z0-9_]+)/.exec(url || "");
+    return m ? m[1] : "";
+  };
+  /** Adresa požadavku – text, Request i URL (X posílá různě). */
+  const urlOf = (input) => {
     try {
-      scan(JSON.parse(text), 0);
+      if (typeof input === "string") return input;
+      if (input && typeof input.url === "string") return input.url;
+      return input ? String(input) : "";
+    } catch (e) {
+      return "";
+    }
+  };
+  const count = () => byPoster.size;
+  const scanned = (data, url) => {
+    const before = count();
+    scan(data, 0);
+    const n = count() - before;
+    if (n > 0) log("VIDEA: zachyceno " + n + " · " + (opOf(url) || "data") + " · celkem " + count());
+  };
+  const take = (text, url) => {
+    if (!text || typeof text !== "string" || text.length < 20 || text.indexOf("video_info") < 0) return;
+    try {
+      scanned(JSON.parse(text), url);
     } catch (e) {
       // není JSON
     }
@@ -83,10 +105,12 @@
     const open = XP.open;
     XP.open = function (method, url) {
       try {
-        if (/\/graphql\/|\/api\//.test(String(url))) {
+        const u = urlOf(url);
+        if (/\/graphql\/|\/api\//.test(u)) {
           this.addEventListener("load", function () {
             try {
-              if (this.responseType === "" || this.responseType === "text") take(this.responseText);
+              if (this.responseType === "" || this.responseType === "text") take(this.responseText, u);
+              else if (this.responseType === "json" && this.response) scanned(this.response, u);
             } catch (e) {
               // nic
             }
@@ -106,8 +130,16 @@
     if (f) window.fetch = function (input, init) {
       const p = f.apply(this, arguments);
       try {
-        const url = typeof input === "string" ? input : (input && input.url) || "";
-        if (/\/graphql\/|\/api\//.test(url)) p.then((r) => { r.clone().text().then(take, () => {}); }, () => {});
+        const url = urlOf(input);
+        if (/\/graphql\/|\/api\//.test(url)) {
+          p.then((r) => {
+            try {
+              r.clone().text().then((t) => take(t, url), () => {});
+            } catch (e) {
+              // tělo už přečtené
+            }
+          }, () => {});
+        }
       } catch (e) {
         // nic
       }
