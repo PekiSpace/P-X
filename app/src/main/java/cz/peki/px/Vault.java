@@ -357,6 +357,30 @@ final class Vault {
         return added;
     }
 
+    /** Hesla pro zálohu aplikace (JSON jako v šifrované záloze hesel). */
+    synchronized String backupJson() throws Exception {
+        return json(load());
+    }
+
+    static List<Login> parseBackupJson(String s) throws Exception {
+        return parse(s);
+    }
+
+    /** Nahradí všechna hesla heslami ze zálohy aplikace. */
+    synchronized void replaceAll(List<Login> in) throws Exception {
+        List<Login> l = load();
+        List<Login> backup = new ArrayList<>(l);
+        l.clear();
+        for (Login n : in) if (n.host != null && !n.host.isEmpty() && !n.pass.isEmpty()) l.add(n);
+        try {
+            save();
+        } catch (Exception e) {
+            l.clear();
+            l.addAll(backup);
+            throw e;
+        }
+    }
+
     // ------------------------------------------------------------------ weby bez ukládání
 
     Set<String> never() {

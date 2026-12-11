@@ -31,6 +31,11 @@ import java.util.List;
 public class SettingsActivity extends Activity {
     private static final int REQ_HOSTS = 1;
     private static final int REQ_BOOKMARKS = 2;
+    private static final int REQ_BM_EXPORT = 3;
+    private static final int REQ_BACKUP = 4;
+    private static final int REQ_RESTORE = 5;
+    private static final String APP = "P-X";
+    private byte[] pendingOut;
     private SharedPreferences prefs;
     private LinearLayout col;
     private TextView blockInfo;
@@ -175,7 +180,12 @@ public class SettingsActivity extends Activity {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             startActivityForResult(i, REQ_BOOKMARKS);
         });
-        note(c, "Soubor HTML z exportu záložek ve Firefoxu, Chromu, Edge apod. Složky se zachovají, stejné adresy se nepřidají dvakrát.");
+        button(c, "Exportovat záložky (HTML)", () -> {
+            pendingOut = Store.get(this).exportHtml().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            create("text/html", APP + "-zalozky-" + day() + ".html", REQ_BM_EXPORT);
+        });
+        note(c, "Import: soubor HTML z exportu záložek ve Firefoxu, Chromu, Edge apod. Složky se zachovají, stejné adresy se nepřidají dvakrát. "
+                + "Export uloží záložky se složkami a Rychlý přístup (jako složku) ve stejném formátu – načte je každý prohlížeč.");
 
         c = card("Schované prvky");
         List<String> hh = Sites.hiddenHosts(this);
@@ -215,6 +225,16 @@ public class SettingsActivity extends Activity {
             Store.get(this).clearHistory();
             toast("Historie smazána");
         });
+
+        c = card("Záloha");
+        button(c, "Zálohovat aplikaci", this::backupDialog);
+        button(c, "Obnovit ze zálohy", () -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            startActivityForResult(i, REQ_RESTORE);
+        });
+        note(c, "Záloha obsahuje všechno: nastavení i nastavení webů, záložky, Rychlý přístup, historii, otevřené panely, "
+                + "vlastní seznam blokování a uložená hesla. Přihlášení na webech (cookies) zálohovat nejde. "
+                + "Bez šifrování jsou hesla v souboru čitelná – na sdílené úložiště ho dávej jen šifrovaný.");
 
         c = card("Výchozí prohlížeč");
         note(c, "Odkazy z jiných aplikací se pak otevřou v P-X.");
@@ -296,8 +316,47 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        if (res != RESULT_OK || data == null || data.getData() == null) {
+            pendingOut = null;
+            return;
+        }
         Uri uri = data.getData();
+        if ((req == REQ_BM_EXPORT || req == REQ_BACKUP) && pendingOut != null) {
+            try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                out.write(pendingOut);
+                toast(req == REQ_BACKUP ? "Záloha uložena" : "Záložky exportovány");
+            } catch (Exception e) {
+                toast("Soubor nejde uložit");
+            }
+            pendingOut = null;
+            return;
+        }
+        if (req == REQ_RESTORE) {
+            byte[] bytes;
+            try {
+                bytes = Vault.read(getContentResolver().openInputStream(uri));
+            } catch (Exception e) {
+                toast("Soubor nejde načíst");
+                return;
+            }
+            if (Backup.encrypted(bytes)) {
+                passwordDialog("Heslo zálohy", false, pw -> {
+                    org.json.JSONObject root;
+                    try {
+                        root = Backup.decrypt(bytes, pw.toCharArray());
+                    } catch (Exception e) {
+                        toast("Špatné heslo zálohy nebo poškozený soubor");
+                        return;
+                    }
+                    restoreDialog(root);
+                });
+                return;
+            }
+            org.json.JSONObject root = Backup.readPlain(bytes);
+            if (root == null) toast("Tohle není záloha P-X");
+            else restoreDialog(root);
+            return;
+        }
         if (req == REQ_BOOKMARKS) {
             try (InputStream in = getContentResolver().openInputStream(uri)) {
                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
@@ -325,6 +384,114 @@ public class SettingsActivity extends Activity {
         ab.reload();
         updateBlockInfo();
         toast("Seznam načten");
+    }
+
+    // ------------------------------------------------------------------ záloha aplikace
+
+    private static String day() {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new java.util.Date());
+    }
+
+    private void create(String mime, String name, int req) {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mime).putExtra(Intent.EXTRA_TITLE, name);
+        startActivityForResult(i, req);
+    }
+
+    private void backupDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("Zálohovat aplikaci")
+                .setItems(new String[]{"Šifrovat heslem (doporučeno)", "Bez šifrování – hesla budou v souboru čitelná"}, (d, w) -> {
+                    if (w == 0) passwordDialog("Heslo zálohy", true, pw -> makeBackup(pw.toCharArray()));
+                    else makeBackup(null);
+                })
+                .setNegativeButton("Zrušit", null)
+                .show();
+    }
+
+    private void makeBackup(char[] pw) {
+        Auth.run(this, "Záloha aplikace (i s hesly)", () -> {
+            String json = Backup.build(this, APP);
+            pendingOut = pw == null ? Backup.plain(json) : Backup.encrypt(json, pw);
+            create("application/octet-stream", APP + "-zaloha-" + day() + ".pxbak", REQ_BACKUP);
+        }, null);
+    }
+
+    private void restoreDialog(org.json.JSONObject root) {
+        long at = root.optLong("created");
+        String when = at > 0 ? new java.text.SimpleDateFormat("d. M. yyyy HH:mm", java.util.Locale.ROOT).format(new java.util.Date(at)) : "?";
+        new AlertDialog.Builder(this)
+                .setTitle("Obnovit zálohu z " + when + "?")
+                .setItems(new String[]{"Přidat k současným datům", "Nahradit všechno tím, co je v záloze"}, (d, w) -> {
+                    if (w == 0) {
+                        doRestore(root, false);
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("Nahradit všechno?")
+                            .setMessage("Současné nastavení, záložky, Rychlý přístup, historie, panely a hesla se přepíšou zálohou.")
+                            .setPositiveButton("Nahradit", (d2, w2) -> doRestore(root, true))
+                            .setNegativeButton("Zrušit", null)
+                            .show();
+                })
+                .setNegativeButton("Zrušit", null)
+                .show();
+    }
+
+    private void doRestore(org.json.JSONObject root, boolean replace) {
+        Auth.run(this, "Obnova zálohy (i s hesly)", () -> {
+            Backup.restore(this, root, replace);
+            Toast.makeText(this, "Záloha obnovena – aplikace se spustí znovu", Toast.LENGTH_LONG).show();
+            // všechno (záložky, nastavení, seznamy) se načte znovu z obnovených souborů
+            Intent i = Intent.makeRestartActivityTask(new android.content.ComponentName(this, MainActivity.class));
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                startActivity(i);
+                Runtime.getRuntime().exit(0);
+            }, 600);
+        }, null);
+    }
+
+    interface OnText {
+        void set(String s);
+    }
+
+    /** Heslo zálohy – při vytváření dvakrát a aspoň 8 znaků. */
+    private void passwordDialog(String title, boolean create, OnText cb) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(20), dp(8), dp(20), 0);
+        int type = android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;
+        android.widget.EditText a = new android.widget.EditText(this);
+        a.setHint(title);
+        a.setInputType(type);
+        a.setTextColor(Ui.TEXT);
+        a.setHintTextColor(Ui.TEXT_DIM);
+        c.addView(a);
+        android.widget.EditText b = new android.widget.EditText(this);
+        if (create) {
+            b.setHint(title + " znovu");
+            b.setInputType(type);
+            b.setTextColor(Ui.TEXT);
+            b.setHintTextColor(Ui.TEXT_DIM);
+            c.addView(b);
+            TextView n = Ui.text(this, "Aspoň 8 znaků. Bez něj zálohu neotevřeš – aplikace ho nikde neukládá.", 13, Ui.TEXT_DIM);
+            n.setPadding(0, dp(8), 0, 0);
+            c.addView(n);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(c)
+                .setPositiveButton("Pokračovat", (d, w) -> {
+                    String p = a.getText().toString();
+                    if (create && (p.length() < 8 || !p.equals(b.getText().toString()))) {
+                        toast(p.length() < 8 ? "Heslo zálohy je moc krátké" : "Hesla se neshodují");
+                        return;
+                    }
+                    if (p.isEmpty()) return;
+                    cb.set(p);
+                })
+                .setNegativeButton("Zrušit", null)
+                .show();
     }
 
     // ------------------------------------------------------------------ stavební kameny

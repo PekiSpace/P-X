@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** Rychlý přístup (oblíbené), historie a ikony webů – vše jen v telefonu. */
 final class Store {
@@ -189,6 +190,61 @@ final class Store {
             mergeQuick(new ArrayList<>(bookmarks.subList(start, bookmarks.size())));
         }
         return added;
+    }
+
+    /**
+     * Záložky (se složkami) a Rychlý přístup jako HTML ve formátu prohlížečů (Netscape) – načte ho Firefox, Chrome,
+     * Edge i import v P-X (složka „Rychlý přístup“ se při importu vrátí do Rychlého přístupu).
+     */
+    synchronized String exportHtml() {
+        // strom složek v pořadí, jak přibývaly
+        Node root = new Node();
+        for (Bookmark b : bookmarks) {
+            Node n = root;
+            if (!b.folder.isEmpty()) for (String part : b.folder.split("/")) if (!part.trim().isEmpty()) n = n.child(part.trim());
+            n.items.add(new String[]{b.title, b.url});
+        }
+        if (!favs.isEmpty()) {
+            Node q = root.child("Rychlý přístup");
+            for (Item it : favs) q.items.add(new String[]{it.title, it.url});
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")
+                .append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
+                .append("<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n");
+        root.write(sb, "");
+        return sb.toString();
+    }
+
+    private static final class Node {
+        final Map<String, Node> folders = new java.util.LinkedHashMap<>();
+        final List<String[]> items = new ArrayList<>();
+
+        Node child(String name) {
+            Node n = folders.get(name);
+            if (n == null) {
+                n = new Node();
+                folders.put(name, n);
+            }
+            return n;
+        }
+
+        void write(StringBuilder sb, String ind) {
+            sb.append(ind).append("<DL><p>\n");
+            for (Map.Entry<String, Node> e : folders.entrySet()) {
+                sb.append(ind).append("    <DT><H3>").append(escape(e.getKey())).append("</H3>\n");
+                e.getValue().write(sb, ind + "    ");
+            }
+            for (String[] it : items) {
+                String title = it[0] == null || it[0].isEmpty() ? it[1] : it[0];
+                sb.append(ind).append("    <DT><A HREF=\"").append(escape(it[1])).append("\">").append(escape(title)).append("</A>\n");
+            }
+            sb.append(ind).append("</DL><p>\n");
+        }
+    }
+
+    private static String escape(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
     private static String unescape(String s) {
