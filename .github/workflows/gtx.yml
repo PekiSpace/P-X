@@ -1,0 +1,14 @@
+name: Test Google
+on:
+  push:
+    branches: [gtx-test]
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          U='https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=cs&format=html'
+          echo "--- jeden"; curl -s "$U" --data-urlencode 'q=I am going for a <a data-p="1" href="#">walk</a> with my <b data-p="2">old dog</b>.'; echo
+          echo "--- dva"; curl -s "$U" --data-urlencode 'q=Good morning' --data-urlencode 'q=Guten Morgen, wie geht es dir?'; echo
+          echo "--- text"; curl -s 'https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=cs&format=text' --data-urlencode 'q=Tom &amp; Jerry <3'; echo
+          echo "--- cs"; curl -s "$U" --data-urlencode 'q=Dobrý den' --data-urlencode 'q=Hello'; echo
