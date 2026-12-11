@@ -87,7 +87,9 @@ public class MainActivity extends Activity {
         int progress = 100;
         boolean desktop, external, fromHome, pending;   // pending = obnovený panel, načte se až při zobrazení
         Tab parent;
-        ScriptHandler xads, filters, logins;
+        ScriptHandler xads, filters, logins, xvid;
+        /** poslední dotyk ve stránce (px) – podržení prstu na videu na X */
+        float touchX, touchY;
         /** Jméno z kroku přihlášení bez hesla (Google …) – použije se, když heslo přijde bez jména. */
         volatile String lastUser;
         volatile long lastUserAt;
@@ -788,6 +790,8 @@ public class MainActivity extends Activity {
         w.setOnTouchListener((v, ev) -> {
             switch (ev.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
+                    t.touchX = ev.getX();
+                    t.touchY = ev.getY();
                     lastY[0] = ev.getY();
                     pulling[0] = false;
                     break;
@@ -886,6 +890,7 @@ public class MainActivity extends Activity {
                 t.progress = 0;
                 if (t == current) hideFillChip();
                 if (t.xads == null && Prefs.xads(MainActivity.this) && isX(url)) view.evaluateJavascript(xads(), null);
+                if (t.xvid == null && isX(url)) view.evaluateJavascript(asset("xvideo.js"), null);
                 applySite(t, url);
                 if (t == current) {
                     progress.setVisibility(t.home() ? View.GONE : View.VISIBLE);
@@ -1051,6 +1056,13 @@ public class MainActivity extends Activity {
         if (Prefs.xads(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
                 t.xads = WebViewCompat.addDocumentStartJavaScript(w, xads(), X_ORIGINS);
+            } catch (Exception ignored) {
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                // videa na X (adresy MP4 ke stažení, text příspěvku v prohlížeči videa) – nezávisle na No ads X
+                t.xvid = WebViewCompat.addDocumentStartJavaScript(w, asset("xvideo.js"), X_ORIGINS);
             } catch (Exception ignored) {
             }
         }
@@ -1436,6 +1448,13 @@ public class MainActivity extends Activity {
         WebView.HitTestResult h = t.web.getHitTestResult();
         int type = h.getType();
         String extra = h.getExtra();
+        if (isX(t.url) && (extra == null || type == WebView.HitTestResult.UNKNOWN_TYPE)) {
+            // video na X se přehrává po kouscích – adresu MP4 zná xvideo.js z dat příspěvku
+            float d = getResources().getDisplayMetrics().density;
+            String js = "window.__pxVid?__pxVid.at(" + Math.round(t.touchX / d) + "," + Math.round(t.touchY / d) + "):''";
+            t.web.evaluateJavascript(js, v -> videoMenu(t, v));
+            return false;
+        }
         if (extra == null) return false;
         if (type == WebView.HitTestResult.SRC_ANCHOR_TYPE) {
             linkMenu(extra, null);
@@ -1453,6 +1472,57 @@ public class MainActivity extends Activity {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Videa z X (JSON z xvideo.js): víc videí → nejdřív které, pak kvalita s odhadem velikosti.
+     * @return false, když žádné video není
+     */
+    private boolean videoMenu(Tab t, String json) {
+        org.json.JSONArray list;
+        try {
+            String raw = json == null ? "" : new org.json.JSONTokener(json).nextValue().toString();   // výsledek evaluateJavascript je řetězec v JSON
+            if (raw.isEmpty() || "null".equals(raw)) return false;
+            list = new org.json.JSONArray(raw);
+        } catch (Exception e) {
+            return false;
+        }
+        if (list.length() == 0) return false;
+        if (list.length() == 1) {
+            qualityMenu(t, list.optJSONObject(0));
+            return true;
+        }
+        String[] names = new String[list.length()];
+        for (int i = 0; i < names.length; i++) names[i] = "Video " + (i + 1);
+        new AlertDialog.Builder(this)
+                .setTitle("Které video?")
+                .setItems(names, (d, w) -> qualityMenu(t, list.optJSONObject(w)))
+                .show();
+        return true;
+    }
+
+    private void qualityMenu(Tab t, org.json.JSONObject v) {
+        if (v == null) return;
+        org.json.JSONArray vars = v.optJSONArray("variants");
+        if (vars == null || vars.length() == 0) return;
+        long dur = v.optLong("duration");
+        boolean gif = v.optBoolean("gif");
+        String[] names = new String[vars.length()];
+        String[] urls = new String[vars.length()];
+        for (int i = 0; i < names.length; i++) {
+            org.json.JSONObject q = vars.optJSONObject(i);
+            int w = q.optInt("w"), h = q.optInt("h");
+            long bitrate = q.optLong("bitrate");
+            String label = gif ? "GIF (MP4)" : w > 0 && h > 0 ? Math.min(w, h) + "p  ·  " + w + "×" + h : "kvalita " + (i + 1);
+            if (bitrate > 0 && dur > 0) label += "  ·  ~" + Math.max(1, Math.round(bitrate * (dur / 1000.0) / 8 / 1048576.0)) + " MB";
+            names[i] = label;
+            urls[i] = q.optString("url");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(gif ? "Stáhnout GIF" : "Stáhnout video – kvalita")
+                .setItems(names, (d, w) -> download(urls[w], null, null, "video/mp4", t.url))
+                .setNegativeButton("Zrušit", null)
+                .show();
     }
 
     private void linkMenu(String link, String image) {
@@ -2089,6 +2159,12 @@ public class MainActivity extends Activity {
         if (page) row(card, R.drawable.ic_add_to_home_screen, "Přidat na plochu", () -> addToHome(current));
         if (page) row(card, R.drawable.ic_block, "Schovat prvek", () -> current.web.evaluateJavascript(keyJs(current) + picker(), null));
         if (page) row(card, R.drawable.ic_format_size, "Velikost písma", this::textSizeDialog);
+        if (page && isX(current.url) && current.url.contains("/status/")) row(card, R.drawable.ic_download, "Stáhnout video", () -> {
+            Tab t = current;
+            t.web.evaluateJavascript("window.__pxVid?__pxVid.post():''", v -> {
+                if (!videoMenu(t, v)) toast("V příspěvku jsem video nenašel – zkus stránku načíst znovu");
+            });
+        });
         if (page && current.trEngine != null) row(card, R.drawable.ic_translate, "Původní stránka", () -> stopTranslate(current));
         if (page) for (String eng : new String[]{Translator.GOOGLE, Translator.DEEPL}) {
             if (eng.equals(current.trEngine)) continue;
